@@ -12,3 +12,24 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
         detectSessionInUrl: false,
     },
 });
+
+export async function updateUserProfile(data: {
+    full_name: string;
+    phone_number: string;
+    city: string;
+    role: 'buyer' | 'seller';
+}) {
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    if (userError) throw userError;
+    if (!userData.user) throw new Error('No user found');
+
+    const { error } = await supabase
+        .from('profiles')
+        .upsert({
+            id: userData.user.id,
+            ...data,
+        });
+
+    if (error) throw error;
+}
+
