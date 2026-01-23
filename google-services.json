@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "383030719182",
+    "project_id": "ashraye-288f2",
+    "storage_bucket": "ashraye-288f2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:383030719182:android:a379e1043b491da921569f",
+        "android_client_info": {
+          "package_name": "com.ashraye.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB6WqLqZItbGt-elaVJ3y0oc4rNolhPdrM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
