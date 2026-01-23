@@ -16,7 +16,7 @@ import * as Location from 'expo-location';
 import { LinearGradient } from 'expo-linear-gradient';
 
 interface ProfileViewProps {
-    onContinue: () => void;
+    onContinue: (data: { fullName: string; phone: string; city: string }) => void;
     onBack: () => void;
 }
 
