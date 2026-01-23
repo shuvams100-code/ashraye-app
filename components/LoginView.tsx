@@ -13,6 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { LinearGradient } from 'expo-linear-gradient';
+import { googleSignIn, isGoogleAuthAvailable } from '../lib/googleAuth';
 
 const { width } = Dimensions.get('window');
 
@@ -198,12 +199,25 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                         <View style={styles.dividerLine} />
                     </View>
                     <TouchableOpacity
-                        style={styles.googleButton}
-                        onPress={() => Alert.alert('Coming soon', 'Google Sign-In will be available in the Production Build.')}
+                        style={[styles.googleButton, !isGoogleAuthAvailable() && styles.disabledGoogleButton]}
+                        onPress={async () => {
+                            const result = await googleSignIn();
+                            if (result?.idToken) {
+                                // Here we would handle Supabase login with the token
+                                Alert.alert('Success', 'Google token received. Backend integration coming next!');
+                            }
+                        }}
                     >
                         <View style={styles.googleButtonInner}>
-                            <Ionicons name="logo-google" size={20} color="#4A5568" style={{ marginRight: 10 }} />
-                            <Text style={styles.googleButtonText}>Sign in with Google</Text>
+                            <Ionicons
+                                name="logo-google"
+                                size={20}
+                                color={isGoogleAuthAvailable() ? "#4A5568" : "#A0AEC0"}
+                                style={{ marginRight: 10 }}
+                            />
+                            <Text style={[styles.googleButtonText, !isGoogleAuthAvailable() && { color: "#A0AEC0" }]}>
+                                {isGoogleAuthAvailable() ? "Sign in with Google" : "Google Login (Dev Build Only)"}
+                            </Text>
                         </View>
                     </TouchableOpacity>
                 </View>
@@ -412,6 +426,10 @@ const styles = StyleSheet.create({
         fontSize: 15,
         fontWeight: '700',
         fontFamily: 'Poppins_600SemiBold',
+    },
+    disabledGoogleButton: {
+        backgroundColor: '#F8FAFC',
+        borderColor: '#E2E8F0',
     },
     iconCircle: {
         width: 70,

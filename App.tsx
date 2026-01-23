@@ -13,6 +13,8 @@ import { supabase } from './lib/supabase';
 import LoginView from './components/LoginView';
 import ProfileView from './components/ProfileView';
 import RoleView from './components/RoleView';
+import PreferencesView from './components/PreferencesView';
+import SwipeDeck from './components/SwipeDeck';
 import { updateUserProfile } from './lib/supabase';
 import {
   useFonts,
@@ -21,7 +23,7 @@ import {
   Poppins_700Bold
 } from '@expo-google-fonts/poppins';
 
-type AppScreen = 'login' | 'profile' | 'role' | 'home';
+type AppScreen = 'login' | 'profile' | 'role' | 'preferences' | 'home';
 
 interface ProfileData {
   fullName: string;
@@ -38,6 +40,7 @@ export default function App() {
 
   const [currentScreen, setCurrentScreen] = useState<AppScreen>('login');
   const [loading, setLoading] = useState(true);
+  const [loadingStatus, setLoadingStatus] = useState('Initializing...');
   const [tempProfile, setTempProfile] = useState<ProfileData>({ fullName: '', phone: '', city: '' });
   const [userRole, setUserRole] = useState<'buyer' | 'seller' | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -46,14 +49,22 @@ export default function App() {
     console.log('App initialized. fontsLoaded:', fontsLoaded);
 
     const checkSession = async () => {
+      setLoadingStatus('Checking session...');
       try {
         console.log('Checking Supabase session...');
-        const { data, error } = await supabase.auth.getSession();
+        // Add a local timeout for the Supabase call
+        const sessionPromise = supabase.auth.getSession();
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Supabase timeout')), 8000)
+        );
+
+        const { data, error } = await Promise.race([sessionPromise, timeoutPromise]) as any;
+
         if (error) throw error;
 
         if (data.session) {
+          setLoadingStatus('Fetching profile...');
           console.log('Session check: Authenticated');
-          // Check if profile already exists in Supabase
           const { data: profileData, error: profileError } = await supabase
             .from('profiles')
             .select('*')
@@ -62,6 +73,11 @@ export default function App() {
 
           if (profileData && profileData.role) {
             setUserRole(profileData.role as 'buyer' | 'seller');
+            setTempProfile({
+              fullName: profileData.full_name || '',
+              phone: profileData.phone_number || '',
+              city: profileData.city || ''
+            });
             setCurrentScreen('home');
           } else {
             setCurrentScreen('profile');
@@ -70,15 +86,25 @@ export default function App() {
           console.log('Session check: No session');
           setCurrentScreen('login');
         }
-      } catch (error) {
-        console.error('Error checking session:', error);
+      } catch (error: any) {
+        console.error('Error in checkSession:', error);
+        setLoadingStatus(`Error: ${error.message || 'Unknown'}`);
+        // Force to login screen on error so we aren't stuck
+        setCurrentScreen('login');
       } finally {
         setLoading(false);
       }
     };
 
     checkSession();
-  }, []); // Only check session ONCE on mount
+
+    // Universal safety timeout
+    const safetyTimer = setTimeout(() => {
+      setLoading(false);
+    }, 15000);
+
+    return () => clearTimeout(safetyTimer);
+  }, []);
 
   const handleRoleSelection = async (role: 'buyer' | 'seller') => {
     setIsSaving(true);
@@ -90,7 +116,11 @@ export default function App() {
         role: role,
       });
       setUserRole(role);
-      setCurrentScreen('home');
+      if (role === 'buyer') {
+        setCurrentScreen('preferences');
+      } else {
+        setCurrentScreen('home');
+      }
     } catch (error: any) {
       Alert.alert('Error Saving Profile', error.message);
     } finally {
@@ -119,8 +149,13 @@ export default function App() {
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color="#0EA5E9" />
           <Text style={[styles.loadingText, fontsLoaded && { fontFamily: 'Poppins_400Regular' }]}>
-            Loading Ashraye...
+            {loadingStatus}
           </Text>
+          {!fontsLoaded && (
+            <Text style={{ fontSize: 10, color: '#999', marginTop: 10 }}>
+              (Still loading fonts...)
+            </Text>
+          )}
         </View>
       );
     }
@@ -146,26 +181,13 @@ export default function App() {
             loading={isSaving}
           />
         );
+      case 'preferences':
+        return <PreferencesView onComplete={() => setCurrentScreen('home')} />;
       case 'home':
-        return (
-          <SafeAreaView style={styles.centerContainer}>
-            <Text style={[styles.homeTitle, fontsLoaded && { fontFamily: 'Poppins_700Bold' }]}>
-              Welcome, {tempProfile.fullName || 'User'}!
-            </Text>
-            <Text style={[styles.homeSubtitle, fontsLoaded && { fontFamily: 'Poppins_400Regular' }]}>
-              You are signed in as a {userRole}.
-            </Text>
-            <TouchableOpacity
-              style={styles.signOutButton}
-              onPress={async () => {
-                await supabase.auth.signOut();
-                setCurrentScreen('login');
-              }}
-            >
-              <Text style={styles.signOutText}>Sign Out</Text>
-            </TouchableOpacity>
-          </SafeAreaView>
-        );
+        return <SwipeDeck onLogout={async () => {
+          await supabase.auth.signOut();
+          setCurrentScreen('login');
+        }} />;
       default:
         return <LoginView onLoginSuccess={() => setCurrentScreen('profile')} />;
     }

@@ -136,7 +136,7 @@ export default function ProfileView({ onContinue, onBack }: ProfileViewProps) {
                                     Alert.alert('Missing Info', 'Please fill in all fields to continue.');
                                     return;
                                 }
-                                onContinue();
+                                onContinue({ fullName, phone: phoneNumber, city });
                             }}
                         >
                             <LinearGradient

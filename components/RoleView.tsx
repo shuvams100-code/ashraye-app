@@ -5,18 +5,19 @@ import {
     View,
     TouchableOpacity,
     Alert,
+    ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { LinearGradient } from 'expo-linear-gradient';
 
 interface RoleViewProps {
-    onSelectBuyer: () => void;
-    onSelectSeller: () => void;
+    onSelectRole: (role: 'buyer' | 'seller') => void;
     onSignOut: () => void;
+    loading?: boolean;
 }
 
-export default function RoleView({ onSelectBuyer, onSelectSeller, onSignOut }: RoleViewProps) {
+export default function RoleView({ onSelectRole, onSignOut, loading }: RoleViewProps) {
     const handleSignOut = async () => {
         await supabase.auth.signOut();
         onSignOut();
@@ -30,8 +31,9 @@ export default function RoleView({ onSelectBuyer, onSelectSeller, onSignOut }: R
             </View>
 
             <TouchableOpacity
-                style={styles.cardWrapper}
-                onPress={onSelectBuyer}
+                style={[styles.cardWrapper, loading && { opacity: 0.7 }]}
+                onPress={() => onSelectRole('buyer')}
+                disabled={loading}
             >
                 <LinearGradient
                     colors={['#0EA5E9', '#2563EB']}
@@ -41,7 +43,11 @@ export default function RoleView({ onSelectBuyer, onSelectSeller, onSignOut }: R
                 >
                     <View style={styles.cardContent}>
                         <View style={styles.iconCircle}>
-                            <Ionicons name="search" size={32} color="#0EA5E9" />
+                            {loading ? (
+                                <ActivityIndicator color="#0EA5E9" />
+                            ) : (
+                                <Ionicons name="search" size={32} color="#0EA5E9" />
+                            )}
                         </View>
                         <View style={styles.textContainer}>
                             <Text style={styles.cardTitle}>Find a Home</Text>
@@ -53,8 +59,9 @@ export default function RoleView({ onSelectBuyer, onSelectSeller, onSignOut }: R
             </TouchableOpacity>
 
             <TouchableOpacity
-                style={styles.cardWrapper}
-                onPress={onSelectSeller}
+                style={[styles.cardWrapper, loading && { opacity: 0.7 }]}
+                onPress={() => onSelectRole('seller')}
+                disabled={loading}
             >
                 <LinearGradient
                     colors={['#E11D48', '#C026D3']}
@@ -64,7 +71,11 @@ export default function RoleView({ onSelectBuyer, onSelectSeller, onSignOut }: R
                 >
                     <View style={styles.cardContent}>
                         <View style={styles.iconCircle}>
-                            <Ionicons name="add-circle" size={32} color="#E11D48" />
+                            {loading ? (
+                                <ActivityIndicator color="#E11D48" />
+                            ) : (
+                                <Ionicons name="add-circle" size={32} color="#E11D48" />
+                            )}
                         </View>
                         <View style={styles.textContainer}>
                             <Text style={styles.cardTitle}>List a Property</Text>

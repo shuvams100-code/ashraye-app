@@ -14,10 +14,11 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 });
 
 export async function updateUserProfile(data: {
-    full_name: string;
-    phone_number: string;
-    city: string;
-    role: 'buyer' | 'seller';
+    full_name?: string;
+    phone_number?: string;
+    city?: string;
+    role?: 'buyer' | 'seller';
+    preferences?: any;
 }) {
     const { data: userData, error: userError } = await supabase.auth.getUser();
     if (userError) throw userError;
