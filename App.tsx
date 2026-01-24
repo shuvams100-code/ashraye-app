@@ -71,16 +71,44 @@ export default function App() {
             .eq('id', data.session.user.id)
             .single();
 
-          if (profileData && profileData.role) {
+          if (profileError && profileError.code !== 'PGRST116') throw profileError;
+
+          // Check 1: Missing Profile Basics (Name/CIty)
+          if (!profileData || !profileData.full_name || !profileData.city) {
+            console.log('Routing to: Profile Setup');
+            setCurrentScreen('profile');
+          }
+          // Check 2: Missing Role
+          else if (!profileData.role) {
+            console.log('Routing to: Role Selection');
+            setTempProfile({
+              fullName: profileData.full_name,
+              phone: profileData.phone_number,
+              city: profileData.city
+            });
+            setCurrentScreen('role');
+          }
+          // Check 3: Buyer missing preferences
+          else if (profileData.role === 'buyer' && (!profileData.preferences || Object.keys(profileData.preferences).length === 0)) {
+            console.log('Routing to: Preference Wizard');
+            setUserRole('buyer');
+            setTempProfile({
+              fullName: profileData.full_name,
+              phone: profileData.phone_number,
+              city: profileData.city
+            });
+            setCurrentScreen('preferences');
+          }
+          // Check 4: All Good -> Home
+          else {
+            console.log('Routing to: Home');
             setUserRole(profileData.role as 'buyer' | 'seller');
             setTempProfile({
-              fullName: profileData.full_name || '',
-              phone: profileData.phone_number || '',
-              city: profileData.city || ''
+              fullName: profileData.full_name,
+              phone: profileData.phone_number,
+              city: profileData.city
             });
             setCurrentScreen('home');
-          } else {
-            setCurrentScreen('profile');
           }
         } else {
           console.log('Session check: No session');
@@ -166,9 +194,23 @@ export default function App() {
       case 'profile':
         return (
           <ProfileView
-            onContinue={(data: ProfileData) => {
-              setTempProfile(data);
-              setCurrentScreen('role');
+            onContinue={async (data: ProfileData) => {
+              // Save profile data IMMEDIATELY before moving to Role
+              setLoading(true);
+              setLoadingStatus('Saving Profile...');
+              try {
+                await updateUserProfile({
+                  full_name: data.fullName,
+                  phone_number: data.phone,
+                  city: data.city
+                });
+                setTempProfile(data);
+                setCurrentScreen('role');
+              } catch (error: any) {
+                Alert.alert('Error', error.message);
+              } finally {
+                setLoading(false);
+              }
             }}
             onBack={() => setCurrentScreen('login')}
           />
