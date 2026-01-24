@@ -15,6 +15,7 @@ import ProfileView from './components/ProfileView';
 import RoleView from './components/RoleView';
 import PreferencesView from './components/PreferencesView';
 import SwipeDeck from './components/SwipeDeck';
+import UserProfileView from './components/UserProfileView';
 import { updateUserProfile } from './lib/supabase';
 import {
   useFonts,
@@ -23,12 +24,13 @@ import {
   Poppins_700Bold
 } from '@expo-google-fonts/poppins';
 
-type AppScreen = 'login' | 'profile' | 'role' | 'preferences' | 'home';
+type AppScreen = 'login' | 'profile' | 'role' | 'preferences' | 'home' | 'user-profile';
 
 interface ProfileData {
   fullName: string;
   phone: string;
   city: string;
+  intent?: 'buy' | 'rent';
 }
 
 export default function App() {
@@ -41,6 +43,7 @@ export default function App() {
   const [currentScreen, setCurrentScreen] = useState<AppScreen>('login');
   const [loading, setLoading] = useState(true);
   const [loadingStatus, setLoadingStatus] = useState('Initializing...');
+  const [userPreferences, setUserPreferences] = useState<{ intent: 'buy' | 'rent'; propertyType?: string } | null>(null);
   const [tempProfile, setTempProfile] = useState<ProfileData>({ fullName: '', phone: '', city: '' });
   const [userRole, setUserRole] = useState<'buyer' | 'seller' | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -105,8 +108,11 @@ export default function App() {
           setTempProfile({
             fullName: profileData.full_name,
             phone: profileData.phone_number,
-            city: profileData.city
+            city: profileData.city,
           });
+          if (profileData.preferences) {
+            setUserPreferences(profileData.preferences);
+          }
           setCurrentScreen('home');
         }
       } else {
@@ -153,6 +159,23 @@ export default function App() {
       Alert.alert('Error Saving Profile', error.message);
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleProfileUpdate = async (updatedData: ProfileData) => {
+    // We update the backend, keeping the current role
+    try {
+      await updateUserProfile({
+        full_name: updatedData.fullName,
+        phone_number: updatedData.phone,
+        city: updatedData.city,
+        role: userRole || 'buyer', // Fallback, though userRole should be set if viewing profile
+      });
+      console.log('Profile updated successfully');
+      setTempProfile(updatedData);
+    } catch (error) {
+      console.error('Update failed:', error);
+      throw error; // Re-throw to let the child component handle the Alert/UI state
     }
   };
 
@@ -229,11 +252,23 @@ export default function App() {
           onComplete={() => setCurrentScreen('home')}
           onBack={() => setCurrentScreen('role')}
         />;
+      case 'user-profile':
+        return <UserProfileView
+          onBack={() => setCurrentScreen('home')}
+          profileData={tempProfile}
+          onUpdate={handleProfileUpdate}
+        />;
       case 'home':
-        return <SwipeDeck onLogout={async () => {
-          await supabase.auth.signOut();
-          setCurrentScreen('login');
-        }} />;
+        return <SwipeDeck
+          onOpenProfile={() => setCurrentScreen('user-profile')}
+          onLogout={async () => {
+            await supabase.auth.signOut();
+            setCurrentScreen('login');
+          }}
+          userIntent={userPreferences?.intent || 'buy'}
+          userPropertyType={userPreferences?.propertyType}
+          userName={tempProfile.fullName}
+        />;
       default:
         return <LoginView onLoginSuccess={checkUserStatus} />;
     }
