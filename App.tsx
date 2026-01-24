@@ -45,86 +45,86 @@ export default function App() {
   const [userRole, setUserRole] = useState<'buyer' | 'seller' | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
+  const checkUserStatus = useCallback(async () => {
+    setLoading(true);
+    setLoadingStatus('Checking session...');
+    try {
+      console.log('Checking Supabase session...');
+      const sessionPromise = supabase.auth.getSession();
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Supabase timeout')), 8000)
+      );
+
+      const { data, error } = await Promise.race([sessionPromise, timeoutPromise]) as any;
+
+      if (error) throw error;
+
+      if (data.session) {
+        setLoadingStatus('Fetching profile...');
+        console.log('Session check: Authenticated', data.session.user.id);
+        const { data: profileData, error: profileError } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', data.session.user.id)
+          .single();
+
+        console.log('Profile Fetch Result:', { profileData, profileError });
+
+        if (profileError && profileError.code !== 'PGRST116') throw profileError;
+
+        // Check 1: Missing Profile Basics (Name/CIty)
+        if (!profileData || !profileData.full_name || !profileData.city) {
+          console.log('Routing to: Profile Setup');
+          setCurrentScreen('profile');
+        }
+        // Check 2: Missing Role
+        else if (!profileData.role) {
+          console.log('Routing to: Role Selection');
+          setTempProfile({
+            fullName: profileData.full_name,
+            phone: profileData.phone_number,
+            city: profileData.city
+          });
+          setCurrentScreen('role');
+        }
+        // Check 3: Buyer missing preferences
+        else if (profileData.role === 'buyer' && (!profileData.preferences || Object.keys(profileData.preferences).length === 0)) {
+          console.log('Routing to: Preference Wizard');
+          setUserRole('buyer');
+          setTempProfile({
+            fullName: profileData.full_name,
+            phone: profileData.phone_number,
+            city: profileData.city
+          });
+          setCurrentScreen('preferences');
+        }
+        // Check 4: All Good -> Home
+        else {
+          console.log('Routing to: Home');
+          setUserRole(profileData.role as 'buyer' | 'seller');
+          setTempProfile({
+            fullName: profileData.full_name,
+            phone: profileData.phone_number,
+            city: profileData.city
+          });
+          setCurrentScreen('home');
+        }
+      } else {
+        console.log('Session check: No session');
+        setCurrentScreen('login');
+      }
+    } catch (error: any) {
+      console.error('Error in checkUserStatus:', error);
+      setLoadingStatus(`Error: ${error.message || 'Unknown'}`);
+      setCurrentScreen('login');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     console.log('App initialized. fontsLoaded:', fontsLoaded);
-
-    const checkSession = async () => {
-      setLoadingStatus('Checking session...');
-      try {
-        console.log('Checking Supabase session...');
-        // Add a local timeout for the Supabase call
-        const sessionPromise = supabase.auth.getSession();
-        const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Supabase timeout')), 8000)
-        );
-
-        const { data, error } = await Promise.race([sessionPromise, timeoutPromise]) as any;
-
-        if (error) throw error;
-
-        if (data.session) {
-          setLoadingStatus('Fetching profile...');
-          console.log('Session check: Authenticated');
-          const { data: profileData, error: profileError } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', data.session.user.id)
-            .single();
-
-          if (profileError && profileError.code !== 'PGRST116') throw profileError;
-
-          // Check 1: Missing Profile Basics (Name/CIty)
-          if (!profileData || !profileData.full_name || !profileData.city) {
-            console.log('Routing to: Profile Setup');
-            setCurrentScreen('profile');
-          }
-          // Check 2: Missing Role
-          else if (!profileData.role) {
-            console.log('Routing to: Role Selection');
-            setTempProfile({
-              fullName: profileData.full_name,
-              phone: profileData.phone_number,
-              city: profileData.city
-            });
-            setCurrentScreen('role');
-          }
-          // Check 3: Buyer missing preferences
-          else if (profileData.role === 'buyer' && (!profileData.preferences || Object.keys(profileData.preferences).length === 0)) {
-            console.log('Routing to: Preference Wizard');
-            setUserRole('buyer');
-            setTempProfile({
-              fullName: profileData.full_name,
-              phone: profileData.phone_number,
-              city: profileData.city
-            });
-            setCurrentScreen('preferences');
-          }
-          // Check 4: All Good -> Home
-          else {
-            console.log('Routing to: Home');
-            setUserRole(profileData.role as 'buyer' | 'seller');
-            setTempProfile({
-              fullName: profileData.full_name,
-              phone: profileData.phone_number,
-              city: profileData.city
-            });
-            setCurrentScreen('home');
-          }
-        } else {
-          console.log('Session check: No session');
-          setCurrentScreen('login');
-        }
-      } catch (error: any) {
-        console.error('Error in checkSession:', error);
-        setLoadingStatus(`Error: ${error.message || 'Unknown'}`);
-        // Force to login screen on error so we aren't stuck
-        setCurrentScreen('login');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    checkSession();
+    checkUserStatus();
 
     // Universal safety timeout
     const safetyTimer = setTimeout(() => {
@@ -190,10 +190,11 @@ export default function App() {
 
     switch (currentScreen) {
       case 'login':
-        return <LoginView onLoginSuccess={() => setCurrentScreen('profile')} />;
+        return <LoginView onLoginSuccess={checkUserStatus} />;
       case 'profile':
         return (
           <ProfileView
+            initialData={tempProfile}
             onContinue={async (data: ProfileData) => {
               // Save profile data IMMEDIATELY before moving to Role
               setLoading(true);
@@ -224,14 +225,17 @@ export default function App() {
           />
         );
       case 'preferences':
-        return <PreferencesView onComplete={() => setCurrentScreen('home')} />;
+        return <PreferencesView
+          onComplete={() => setCurrentScreen('home')}
+          onBack={() => setCurrentScreen('role')}
+        />;
       case 'home':
         return <SwipeDeck onLogout={async () => {
           await supabase.auth.signOut();
           setCurrentScreen('login');
         }} />;
       default:
-        return <LoginView onLoginSuccess={() => setCurrentScreen('profile')} />;
+        return <LoginView onLoginSuccess={checkUserStatus} />;
     }
   };
 

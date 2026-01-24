@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { LinearGradient } from 'expo-linear-gradient';
 import { googleSignIn, isGoogleAuthAvailable } from '../lib/googleAuth';
+import GoogleIcon from './GoogleIcon';
 
 const { width } = Dimensions.get('window');
 
@@ -36,6 +37,8 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
     // Verification State
     const [otp, setOtp] = useState('');
 
+    const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+
     useEffect(() => {
         const heartbeat = Animated.loop(
             Animated.sequence([
@@ -55,7 +58,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
         return () => heartbeat.stop();
     }, [scaleValue]);
 
-    const handleEmailAuth = async () => {
+    const handleLogin = async () => {
         if (!email || !password) {
             Alert.alert('Error', 'Please enter both email and password.');
             return;
@@ -68,29 +71,115 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
             });
 
             if (signInError) {
-                if (signInError.message.includes('Invalid login credentials')) {
-                    const { error: signUpError } = await supabase.auth.signUp({
-                        email,
-                        password,
-                    });
-
-                    if (signUpError) {
-                        Alert.alert('Signup Error', signUpError.message);
-                    } else {
-                        setView('verify');
-                        Alert.alert('Verify Your Email', 'We sent a verification code to your email.');
-                    }
-                } else if (signInError.message.includes('Email not confirmed')) {
+                if (signInError.message.includes('Email not confirmed')) {
                     setView('verify');
                     Alert.alert('Not Verified', 'Please enter the 6-digit code sent to your email.');
                 } else {
-                    Alert.alert('Login Error', signInError.message);
+                    Alert.alert('Login Failed', signInError.message);
                 }
             } else {
                 onLoginSuccess();
             }
         } catch (error: any) {
-            Alert.alert('Unexpected Error', error.message);
+            Alert.alert('Error', error.message);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleSignup = async () => {
+        if (!email || !password) {
+            Alert.alert('Error', 'Please enter both email and password.');
+            return;
+        }
+        setLoading(true);
+        try {
+            // 1. Silent Login Attempt (Check if user exists and password matches)
+            console.log('Attempting silent login for:', email);
+            const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+                email,
+                password,
+            });
+
+            console.log('Silent Login Result:', { session: !!signInData.session, error: signInError?.message });
+
+            if (signInData.session) {
+                // User exists and password matches!
+                // Ask them if they want to login instead of auto-login
+                Alert.alert(
+                    'Account Already Exists',
+                    'It looks like you already have an account with these credentials. Do you want to log in instead?',
+                    [
+                        {
+                            text: 'Cancel',
+                            style: 'cancel',
+                            onPress: () => {
+                                // Provide an option to go back to login view manually if they cancelled
+                                // or just stay here. 
+                                // Ideally, we sign them out if they cancel? No, the session is created.
+                                // We must sign them out if they say NO, otherwise next app load will auto-login!
+                                supabase.auth.signOut();
+                            }
+                        },
+                        {
+                            text: 'Yes, Log In',
+                            onPress: () => {
+                                onLoginSuccess();
+                            }
+                        }
+                    ]
+                );
+                return;
+            }
+
+            // 2. If Silent Login fails, proceed with actual Signup
+            console.log('Silent login failed, proceeding to SignUp...');
+            const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+                email,
+                password,
+            });
+
+            console.log('SignUp Result:', { user: !!signUpData.user, session: !!signUpData.session, error: signUpError?.message });
+
+            if (signUpError) {
+                // Handle "User already registered" specifically (if exposed)
+                if (signUpError.message.includes('already registered') || signUpError.message.includes('User already exists')) {
+                    Alert.alert(
+                        'Account Exists',
+                        'This email is already registered. Please log in instead.',
+                        [
+                            { text: 'Log In', onPress: () => setAuthMode('login') }
+                        ]
+                    );
+                } else {
+                    Alert.alert('Signup Error', signUpError.message);
+                }
+            } else {
+                setView('verify');
+                Alert.alert('Verify Your Email', 'We sent a verification code to your email.');
+            }
+        } catch (error: any) {
+            Alert.alert('Error', error.message);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleResendOTP = async () => {
+        setLoading(true);
+        try {
+            const { error } = await supabase.auth.resend({
+                type: 'signup',
+                email: email.trim(),
+            });
+
+            if (error) {
+                Alert.alert('Error', error.message);
+            } else {
+                Alert.alert('Sent!', 'A new verification code has been sent to your email.');
+            }
+        } catch (error: any) {
+            Alert.alert('Error', error.message);
         } finally {
             setLoading(false);
         }
@@ -98,7 +187,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
 
     const handleVerifyOTP = async () => {
         if (!otp || otp.length < 6) {
-            Alert.alert('Invalid Code', 'Please enter the full 6-digit code.');
+            Alert.alert('Invalid Code', 'Please enter the verification code sent to your email.');
             return;
         }
         setLoading(true);
@@ -113,7 +202,18 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                 Alert.alert('Verification Failed', error.message);
             } else {
                 Alert.alert('Success!', 'Email verified.');
-                onLoginSuccess();
+                if (authMode === 'signup') {
+                    // Force navigation to profile for new signups
+                    // But wait, the parent checkUserStatus will see empty profile and route there!
+                    // So we can just call onLoginSuccess().
+                    // OR do we want to be explicit?
+                    // User requested explicit separate flows.
+                    // But checkUserStatus handles "New User" correctly (No Profile -> Profile Setup).
+                    // So onLoginSuccess() is actually correct for both!
+                    onLoginSuccess();
+                } else {
+                    onLoginSuccess();
+                }
                 setOtp('');
             }
         } catch (error: any) {
@@ -138,6 +238,32 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
             </View>
 
             <View style={styles.cardContainer}>
+                {/* 1. Google Button (Top) */}
+                <TouchableOpacity
+                    style={[styles.googleButton, !isGoogleAuthAvailable() && styles.disabledGoogleButton]}
+                    onPress={async () => {
+                        const result = await googleSignIn();
+                        if (result?.idToken) {
+                            Alert.alert('Success', 'Google token received. Backend integration in progress.');
+                        }
+                    }}
+                >
+                    <View style={styles.googleButtonInner}>
+                        <GoogleIcon width={20} height={20} />
+                        <Text style={[styles.googleButtonText, !isGoogleAuthAvailable() && { color: "#A0AEC0" }]}>
+                            {authMode === 'login' ? 'Sign in with Google' : 'Sign up with Google'}
+                        </Text>
+                    </View>
+                </TouchableOpacity>
+
+                {/* 2. Divider */}
+                <View style={styles.dividerContainer}>
+                    <View style={styles.dividerLine} />
+                    <Text style={styles.dividerText}>or with email</Text>
+                    <View style={styles.dividerLine} />
+                </View>
+
+                {/* 3. Email Inputs */}
                 <View style={styles.inputContainer}>
                     <View style={styles.fieldContainer}>
                         <TextInput
@@ -174,7 +300,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
 
                     <TouchableOpacity
                         style={[styles.buttonWrapper, loading && styles.disabledButton]}
-                        onPress={handleEmailAuth}
+                        onPress={authMode === 'login' ? handleLogin : handleSignup}
                         disabled={loading}
                     >
                         <LinearGradient
@@ -186,42 +312,27 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                             {loading ? (
                                 <ActivityIndicator color="#FFF" />
                             ) : (
-                                <Text style={styles.buttonText}>Log in or Register</Text>
+                                <Text style={styles.buttonText}>{authMode === 'login' ? 'Log In' : 'Sign Up'}</Text>
                             )}
                         </LinearGradient>
                     </TouchableOpacity>
                 </View>
 
+                {/* 4. Footer Switch */}
                 <View style={styles.footerInner}>
-                    <View style={styles.dividerContainer}>
-                        <View style={styles.dividerLine} />
-                        <Text style={styles.dividerText}>OR</Text>
-                        <View style={styles.dividerLine} />
-                    </View>
-                    <TouchableOpacity
-                        style={[styles.googleButton, !isGoogleAuthAvailable() && styles.disabledGoogleButton]}
-                        onPress={async () => {
-                            const result = await googleSignIn();
-                            if (result?.idToken) {
-                                // Here we would handle Supabase login with the token
-                                Alert.alert('Success', 'Google token received. Backend integration coming next!');
-                            }
-                        }}
-                    >
-                        <View style={styles.googleButtonInner}>
-                            <Ionicons
-                                name="logo-google"
-                                size={20}
-                                color={isGoogleAuthAvailable() ? "#4A5568" : "#A0AEC0"}
-                                style={{ marginRight: 10 }}
-                            />
-                            <Text style={[styles.googleButtonText, !isGoogleAuthAvailable() && { color: "#A0AEC0" }]}>
-                                {isGoogleAuthAvailable() ? "Sign in with Google" : "Google Login (Dev Build Only)"}
-                            </Text>
-                        </View>
-                    </TouchableOpacity>
+                    {authMode === 'login' ? (
+                        <Text style={styles.footerText}>
+                            First time here? <Text style={styles.linkText} onPress={() => setAuthMode('signup')}>Create account</Text>
+                        </Text>
+                    ) : (
+                        <Text style={styles.footerText}>
+                            Already have an account? <Text style={styles.linkText} onPress={() => setAuthMode('login')}>Log In</Text>
+                        </Text>
+                    )}
                 </View>
             </View>
+
+            {/* Hidden debug or google button if needed later */}
         </View>
     );
 
@@ -234,7 +345,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                 >
                     <Ionicons name="mail-open-outline" size={32} color="#FFF" />
                 </LinearGradient>
-                <Text style={styles.verifyTitle}>Enter 6-digit Code</Text>
+                <Text style={styles.verifyTitle}>Enter Verification Code</Text>
                 <Text style={styles.verifySubtitle}>Sent to: {email}</Text>
             </View>
 
@@ -242,12 +353,14 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                 <View style={styles.inputContainer}>
                     <TextInput
                         style={styles.otpInput}
-                        placeholder="000 000"
+                        // User said "do not show any zeros... do not mention a number"
+                        // Let's use a simple text placeholder or empty
+                        placeholder="Enter Code"
                         placeholderTextColor="#CBD5E0"
                         value={otp}
                         onChangeText={setOtp}
                         keyboardType="number-pad"
-                        maxLength={10}
+                        maxLength={12} // Increased to 12 just in case
                         autoFocus
                     />
 
@@ -265,9 +378,17 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                             {loading ? (
                                 <ActivityIndicator color="#FFF" />
                             ) : (
-                                <Text style={styles.buttonText}>Verify Account</Text>
+                                <Text style={styles.buttonText}>Verify & Continue</Text>
                             )}
                         </LinearGradient>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        style={styles.resendButton}
+                        onPress={handleResendOTP}
+                        disabled={loading}
+                    >
+                        <Text style={styles.resendText}>Didn't receive code? Resend</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -387,13 +508,18 @@ const styles = StyleSheet.create({
     },
     footerInner: {
         width: '100%',
-        marginTop: 35,
+        marginTop: 20, // Reduced top margin
         alignItems: 'center',
+    },
+    footerText: {
+        color: '#64748B',
+        fontSize: 14,
+        fontFamily: 'Poppins_400Regular',
     },
     dividerContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginBottom: 25,
+        marginVertical: 20, // Reduced from 35
         width: '100%',
     },
     dividerLine: {
@@ -411,10 +537,15 @@ const styles = StyleSheet.create({
     googleButton: {
         width: '100%',
         backgroundColor: '#FFFFFF',
-        paddingVertical: 16,
+        paddingVertical: 14,
         borderRadius: 50,
-        borderWidth: 1.5,
-        borderColor: '#F1F5F9',
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+        shadowColor: '#64748B',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.08,
+        shadowRadius: 8,
+        elevation: 3,
     },
     googleButtonInner: {
         flexDirection: 'row',
@@ -422,10 +553,13 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     googleButtonText: {
-        color: '#475569',
-        fontSize: 15,
-        fontWeight: '700',
+        color: '#1E293B',
+        fontSize: 16,
+        fontWeight: '600',
         fontFamily: 'Poppins_600SemiBold',
+        marginLeft: 8, // Reduced from 15
+        includeFontPadding: false, // Fix Android vertical alignment
+        textAlignVertical: 'center',
     },
     disabledGoogleButton: {
         backgroundColor: '#F8FAFC',
@@ -484,6 +618,22 @@ const styles = StyleSheet.create({
         fontSize: 14,
         fontWeight: '600',
         textDecorationLine: 'underline',
+        fontFamily: 'Poppins_600SemiBold',
+    },
+    linkText: {
+        color: '#0EA5E9',
+        fontSize: 16,
+        fontWeight: '700',
+        fontFamily: 'Poppins_700Bold',
+    },
+    resendButton: {
+        marginTop: 20,
+        alignItems: 'center',
+    },
+    resendText: {
+        color: '#0EA5E9',
+        fontSize: 14,
+        fontWeight: '600',
         fontFamily: 'Poppins_600SemiBold',
     },
 });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
     StyleSheet,
     Text,
@@ -18,13 +18,63 @@ import { LinearGradient } from 'expo-linear-gradient';
 interface ProfileViewProps {
     onContinue: (data: { fullName: string; phone: string; city: string }) => void;
     onBack: () => void;
+    initialData?: { fullName: string; phone: string; city: string };
 }
 
-export default function ProfileView({ onContinue, onBack }: ProfileViewProps) {
-    const [fullName, setFullName] = useState('');
-    const [phoneNumber, setPhoneNumber] = useState('');
-    const [city, setCity] = useState('');
+export default function ProfileView({ onContinue, onBack, initialData }: ProfileViewProps) {
+    const [fullName, setFullName] = useState(initialData?.fullName || '');
+    const [phoneNumber, setPhoneNumber] = useState(initialData?.phone || '');
+    const [city, setCity] = useState(initialData?.city || '');
     const [locationLoading, setLocationLoading] = useState(false);
+
+    // Autocomplete State
+    const [suggestions, setSuggestions] = useState<Array<{ display_name: string }>>([]);
+    const [showSuggestions, setShowSuggestions] = useState(false);
+    const searchTimeout = useRef<NodeJS.Timeout | undefined>(undefined);
+
+    useEffect(() => {
+        // Auto-detect location on mount
+        detectLocation();
+    }, []);
+
+    const fetchSuggestions = async (query: string) => {
+        if (query.length < 3) {
+            setSuggestions([]);
+            return;
+        }
+        try {
+            const response = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&addressdetails=1&limit=3&countrycodes=in`, {
+                headers: {
+                    'User-Agent': 'AshrayeApp/1.0'
+                }
+            });
+            const data = await response.json();
+            if (Array.isArray(data)) {
+                setSuggestions(data);
+                setShowSuggestions(true);
+            }
+        } catch (error) {
+            console.log('Autocomplete Error:', error);
+        }
+    };
+
+    const handleCityChange = (text: string) => {
+        setCity(text);
+        if (searchTimeout.current) clearTimeout(searchTimeout.current);
+        searchTimeout.current = setTimeout(() => {
+            fetchSuggestions(text);
+        }, 800); // 800ms debounce
+    };
+
+    const selectSuggestion = (address: string) => {
+        // Extract City/Region from full address if needed, or just use full address for precision?
+        // User wants "P-63..." so strict address is good.
+        // But our backend expects "City"? 
+        // Let's use the full display name for now as it's most useful.
+        setCity(address);
+        setSuggestions([]);
+        setShowSuggestions(false);
+    };
 
     const detectLocation = async () => {
         setLocationLoading(true);
@@ -103,34 +153,55 @@ export default function ProfileView({ onContinue, onBack }: ProfileViewProps) {
                         <View style={styles.fieldLabelContainer}>
                             <Text style={styles.fieldLabel}>Current City</Text>
                         </View>
-                        <View style={styles.fieldContainer}>
-                            <TextInput
-                                style={[styles.fieldInput, { flex: 1 }]}
-                                placeholder="Type or use GPS"
-                                placeholderTextColor="#A0AEC0"
-                                value={city}
-                                onChangeText={setCity}
-                            />
-                            <TouchableOpacity
-                                style={styles.locationButton}
-                                onPress={detectLocation}
-                                disabled={locationLoading}
-                            >
-                                <LinearGradient
-                                    colors={['#0EA5E9', '#2563EB']}
-                                    style={styles.locationIconInner}
+                        {/* City Input Wrapper with Z-Index for Dropdown */}
+                        <View style={{ zIndex: 50, elevation: 50 }}>
+                            <View style={styles.fieldContainer}>
+                                <TextInput
+                                    style={[styles.fieldInput, { flex: 1 }]}
+                                    placeholder="Type or use GPS"
+                                    placeholderTextColor="#A0AEC0"
+                                    value={city}
+                                    onChangeText={handleCityChange}
+                                />
+                                <TouchableOpacity
+                                    style={styles.locationButton}
+                                    onPress={detectLocation}
+                                    disabled={locationLoading}
                                 >
-                                    {locationLoading ? (
-                                        <ActivityIndicator size="small" color="#FFF" />
-                                    ) : (
-                                        <Ionicons name="location" size={18} color="#FFF" />
-                                    )}
-                                </LinearGradient>
-                            </TouchableOpacity>
+                                    <LinearGradient
+                                        colors={['#0EA5E9', '#2563EB']}
+                                        style={styles.locationIconInner}
+                                    >
+                                        {locationLoading ? (
+                                            <ActivityIndicator size="small" color="#FFF" />
+                                        ) : (
+                                            <Ionicons name="location" size={18} color="#FFF" />
+                                        )}
+                                    </LinearGradient>
+                                </TouchableOpacity>
+                            </View>
+
+                            {/* Suggestions List Dropdown */}
+                            {showSuggestions && suggestions.length > 0 && (
+                                <View style={styles.suggestionsContainer}>
+                                    {suggestions.map((item, index) => (
+                                        <TouchableOpacity
+                                            key={index}
+                                            style={styles.suggestionItem}
+                                            onPress={() => selectSuggestion(item.display_name)}
+                                        >
+                                            <Ionicons name="location-outline" size={18} color="#64748B" style={{ marginRight: 10 }} />
+                                            <Text style={styles.suggestionText} numberOfLines={2}>
+                                                {item.display_name}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    ))}
+                                </View>
+                            )}
                         </View>
 
                         <TouchableOpacity
-                            style={[styles.buttonWrapper, { marginTop: 40 }]}
+                            style={[styles.buttonWrapper, { marginTop: 40, zIndex: 1 }]}
                             onPress={() => {
                                 if (!fullName || !phoneNumber || !city) {
                                     Alert.alert('Missing Info', 'Please fill in all fields to continue.');
@@ -257,5 +328,40 @@ const styles = StyleSheet.create({
         fontWeight: '800',
         letterSpacing: 0.5,
         fontFamily: 'Poppins_600SemiBold',
+    },
+    suggestionsContainer: {
+        position: 'absolute',
+        top: '100%',
+        marginTop: 6,
+        width: '100%',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 16,
+        paddingVertical: 8,
+        paddingHorizontal: 5,
+        // Stronger shadow for overlay effect
+        shadowColor: '#64748B',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.2,
+        shadowRadius: 12,
+        elevation: 20, // ensure it floats above other elevated elements
+        zIndex: 100,
+        borderWidth: 1,
+        borderColor: '#F1F5F9',
+    },
+    suggestionItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 12,
+        paddingHorizontal: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: '#F8FAFC',
+    },
+    suggestionText: {
+        flex: 1,
+        color: '#334155',
+        fontSize: 14,
+        fontWeight: '500',
+        fontFamily: 'Poppins_400Regular',
+        lineHeight: 20,
     },
 });

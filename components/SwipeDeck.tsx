@@ -1,9 +1,10 @@
 import React, { useState, useRef } from 'react';
-import { StyleSheet, View, Text, Image, Dimensions, Animated, PanResponder, TouchableOpacity } from 'react-native';
-import { X, Flame } from 'lucide-react-native';
+import { StyleSheet, View, Text, Image, Dimensions, Animated, PanResponder, TouchableOpacity, Modal, TouchableWithoutFeedback } from 'react-native';
+import { User, LogOut } from 'lucide-react-native';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SWIPE_THRESHOLD = SCREEN_WIDTH * 0.25;
+const MENU_WIDTH = SCREEN_WIDTH * 0.75;
 
 const DUMMY_PROPERTIES = [
     {
@@ -31,7 +32,9 @@ const DUMMY_PROPERTIES = [
 
 export default function SwipeDeck({ onLogout }: { onLogout: () => void }) {
     const [currentIndex, setCurrentIndex] = useState(0);
+    const [menuVisible, setMenuVisible] = useState(false);
     const position = useRef(new Animated.ValueXY()).current;
+    const slideAnim = useRef(new Animated.Value(-MENU_WIDTH)).current;
 
     const rotate = position.x.interpolate({
         inputRange: [-SCREEN_WIDTH / 2, 0, SCREEN_WIDTH / 2],
@@ -72,6 +75,23 @@ export default function SwipeDeck({ onLogout }: { onLogout: () => void }) {
             },
         })
     ).current;
+
+    const openMenu = () => {
+        setMenuVisible(true);
+        Animated.timing(slideAnim, {
+            toValue: 0,
+            duration: 300,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const closeMenu = () => {
+        Animated.timing(slideAnim, {
+            toValue: -MENU_WIDTH,
+            duration: 300,
+            useNativeDriver: true,
+        }).start(() => setMenuVisible(false));
+    };
 
     const renderCards = () => {
         return DUMMY_PROPERTIES.map((item, index) => {
@@ -132,16 +152,57 @@ export default function SwipeDeck({ onLogout }: { onLogout: () => void }) {
 
     return (
         <View style={styles.container}>
+            {/* Profile Icon (Top Left) - Opens Menu */}
+            <TouchableOpacity
+                style={styles.profileIcon}
+                activeOpacity={0.7}
+                onPress={openMenu}
+            >
+                <User size={20} color="#1E293B" />
+            </TouchableOpacity>
+
             <View style={styles.deckContainer}>
                 {renderCards()}
             </View>
-            <View style={styles.bottomButtons}>
-                <View style={styles.passButton}><X size={32} color="#EF4444" /></View>
-                <View style={styles.heartButton}><Flame size={32} color="#F97316" /></View>
-            </View>
-            <TouchableOpacity style={styles.logoutButton} onPress={onLogout}>
-                <Text style={styles.logoutText}>Log Out / Reset</Text>
-            </TouchableOpacity>
+
+            {/* Side Menu Modal */}
+            <Modal
+                transparent={true}
+                visible={menuVisible}
+                animationType="none"
+                onRequestClose={closeMenu}
+            >
+                {/* Overlay (Tap to close) */}
+                <TouchableOpacity
+                    style={styles.modalOverlay}
+                    activeOpacity={1}
+                    onPress={closeMenu}
+                >
+                    {/* Side Menu Content (Stop propagation) */}
+                    <TouchableWithoutFeedback>
+                        <Animated.View style={[styles.sideMenu, { transform: [{ translateX: slideAnim }] }]}>
+                            <View style={styles.menuHeader}>
+                                <Text style={styles.menuTitle}>Menu</Text>
+                            </View>
+
+                            <View style={{ flex: 1 }} />
+
+                            {/* Logout Item */}
+                            <TouchableOpacity
+                                style={styles.menuItemBottom}
+                                onPress={() => {
+                                    closeMenu();
+                                    // Small delay to allow animation to start/finish or just fire
+                                    setTimeout(onLogout, 300);
+                                }}
+                            >
+                                <LogOut size={20} color="#EF4444" style={{ marginRight: 12 }} />
+                                <Text style={styles.menuItemTextRed}>Log Out</Text>
+                            </TouchableOpacity>
+                        </Animated.View>
+                    </TouchableWithoutFeedback>
+                </TouchableOpacity>
+            </Modal>
         </View>
     );
 }
@@ -152,7 +213,7 @@ const styles = StyleSheet.create({
         backgroundColor: '#FFF',
     },
     deckContainer: {
-        flex: 0.85,
+        flex: 1,
         justifyContent: 'center',
         alignItems: 'center',
         marginTop: 20,
@@ -171,6 +232,7 @@ const styles = StyleSheet.create({
         elevation: 8,
         borderWidth: 1,
         borderColor: '#E2E8F0',
+        marginTop: -40, // Visual adjustment: push upward ~10%
     },
     image: {
         width: '100%',
@@ -196,45 +258,55 @@ const styles = StyleSheet.create({
         color: '#0EA5E9',
         marginTop: 8,
     },
-    bottomButtons: {
-        flex: 0.15,
-        flexDirection: 'row',
-        justifyContent: 'space-evenly',
-        alignItems: 'center',
-        paddingBottom: 20,
-    },
-    passButton: {
-        width: 60,
-        height: 60,
-        borderRadius: 30,
+    profileIcon: {
+        position: 'absolute',
+        top: 60,
+        left: 20,
+        width: 40,
+        height: 40,
         backgroundColor: '#F1F5F9',
+        borderRadius: 20,
         justifyContent: 'center',
         alignItems: 'center',
+        zIndex: 100,
         borderWidth: 1,
         borderColor: '#E2E8F0',
     },
-    heartButton: {
-        width: 60,
-        height: 60,
-        borderRadius: 30,
-        backgroundColor: '#FFF1F2',
-        justifyContent: 'center',
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.5)',
+        justifyContent: 'flex-start',
+        // If we want it to slide from left, we just position sideMenu
+    },
+    sideMenu: {
+        width: '75%',
+        height: '100%',
+        backgroundColor: '#FFFFFF',
+        paddingTop: 60,
+        paddingHorizontal: 24,
+        paddingBottom: 40,
+    },
+    menuHeader: {
+        marginBottom: 30,
+        paddingBottom: 20,
+        borderBottomWidth: 1,
+        borderBottomColor: '#F1F5F9',
+    },
+    menuTitle: {
+        fontSize: 24,
+        fontFamily: 'Poppins_700Bold',
+        color: '#1E293B',
+    },
+    menuItemBottom: {
+        flexDirection: 'row',
         alignItems: 'center',
-        borderWidth: 1,
-        borderColor: '#FFE4E6',
+        paddingVertical: 16,
+        borderTopWidth: 1,
+        borderTopColor: '#F1F5F9',
     },
-    logoutButton: {
-        position: 'absolute',
-        top: 60,
-        right: 20,
-        padding: 10,
-        backgroundColor: '#F1F5F9',
-        borderRadius: 20,
-        zIndex: 100,
-    },
-    logoutText: {
-        fontSize: 12,
-        color: '#64748B',
+    menuItemTextRed: {
+        fontSize: 16,
+        color: '#EF4444',
         fontFamily: 'Poppins_600SemiBold',
     },
 });

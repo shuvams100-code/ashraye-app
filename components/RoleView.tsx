@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import {
     StyleSheet,
     Text,
@@ -6,6 +6,8 @@ import {
     TouchableOpacity,
     Alert,
     ActivityIndicator,
+    Animated,
+    TouchableWithoutFeedback,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
@@ -17,10 +19,69 @@ interface RoleViewProps {
     loading?: boolean;
 }
 
+const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
+
 export default function RoleView({ onSelectRole, onSignOut, loading }: RoleViewProps) {
+    const [selectedRole, setSelectedRole] = useState<'buyer' | 'seller' | null>(null);
+
+    // Animation Values (Opacity & Scale initialization)
+    const fadeBuyer = useRef(new Animated.Value(1)).current;
+    const fadeSeller = useRef(new Animated.Value(1)).current;
+    const scaleBuyer = useRef(new Animated.Value(1)).current;
+
+    // Reset state if loading explicitly becomes false (e.g. error happened)
+    useEffect(() => {
+        if (!loading) {
+            setSelectedRole(null);
+            Animated.parallel([
+                Animated.timing(fadeBuyer, { toValue: 1, duration: 300, useNativeDriver: true }),
+                Animated.timing(fadeSeller, { toValue: 1, duration: 300, useNativeDriver: true }),
+                Animated.spring(scaleBuyer, { toValue: 1, useNativeDriver: true }),
+            ]).start();
+        }
+    }, [loading]);
+
     const handleSignOut = async () => {
         await supabase.auth.signOut();
         onSignOut();
+    };
+
+    const handleSelect = (role: 'buyer' | 'seller') => {
+        setSelectedRole(role);
+
+        if (role === 'buyer') {
+            // Cinematic: Buyer Expands, Seller Disappears
+            Animated.parallel([
+                Animated.timing(fadeSeller, {
+                    toValue: 0, // Fade out completely
+                    duration: 300,
+                    useNativeDriver: true,
+                }),
+                Animated.spring(scaleBuyer, {
+                    toValue: 1.1, // Scale up more
+                    friction: 6,
+                    tension: 40,
+                    useNativeDriver: true,
+                }),
+            ]).start();
+        } else {
+            // Cinematic: Seller Expands, Buyer Disappears
+            Animated.parallel([
+                Animated.timing(fadeBuyer, {
+                    toValue: 0,
+                    duration: 300,
+                    useNativeDriver: true,
+                }),
+                Animated.spring(scaleBuyer, { // We only tracked scale for buyer separately? Let's add scaleSeller if needed, but for now just fade buyer
+                    toValue: 1,
+                    useNativeDriver: true,
+                })
+            ]).start();
+            // We need a scaleSeller ref if we want to scale seller too. 
+            // Let's stick to the requested "Find a Home" animation mainly.
+        }
+
+        onSelectRole(role);
     };
 
     return (
@@ -30,10 +91,15 @@ export default function RoleView({ onSelectRole, onSignOut, loading }: RoleViewP
                 <Text style={styles.roleSubHeader}>How do you want to use the app today?</Text>
             </View>
 
-            <TouchableOpacity
-                style={[styles.cardWrapper, loading && { opacity: 0.7 }]}
-                onPress={() => onSelectRole('buyer')}
+            {/* Buyer Card - Find a Home */}
+            <AnimatedTouchable
+                style={[
+                    styles.cardWrapper,
+                    { opacity: fadeBuyer, transform: [{ scale: scaleBuyer }] }
+                ]}
+                onPress={() => handleSelect('buyer')}
                 disabled={loading}
+                activeOpacity={0.9}
             >
                 <LinearGradient
                     colors={['#0EA5E9', '#2563EB']}
@@ -43,7 +109,7 @@ export default function RoleView({ onSelectRole, onSignOut, loading }: RoleViewP
                 >
                     <View style={styles.cardContent}>
                         <View style={styles.iconCircle}>
-                            {loading ? (
+                            {loading && selectedRole === 'buyer' ? (
                                 <ActivityIndicator color="#0EA5E9" />
                             ) : (
                                 <Ionicons name="search" size={32} color="#0EA5E9" />
@@ -56,12 +122,17 @@ export default function RoleView({ onSelectRole, onSignOut, loading }: RoleViewP
                         <Ionicons name="arrow-forward-circle" size={40} color="rgba(255,255,255,0.3)" />
                     </View>
                 </LinearGradient>
-            </TouchableOpacity>
+            </AnimatedTouchable>
 
-            <TouchableOpacity
-                style={[styles.cardWrapper, loading && { opacity: 0.7 }]}
-                onPress={() => onSelectRole('seller')}
+            {/* Seller Card - List a Property */}
+            <AnimatedTouchable
+                style={[
+                    styles.cardWrapper,
+                    { opacity: fadeSeller }
+                ]}
+                onPress={() => handleSelect('seller')}
                 disabled={loading}
+                activeOpacity={0.9}
             >
                 <LinearGradient
                     colors={['#E11D48', '#C026D3']}
@@ -71,7 +142,7 @@ export default function RoleView({ onSelectRole, onSignOut, loading }: RoleViewP
                 >
                     <View style={styles.cardContent}>
                         <View style={styles.iconCircle}>
-                            {loading ? (
+                            {loading && selectedRole === 'seller' ? (
                                 <ActivityIndicator color="#E11D48" />
                             ) : (
                                 <Ionicons name="add-circle" size={32} color="#E11D48" />
@@ -84,11 +155,12 @@ export default function RoleView({ onSelectRole, onSignOut, loading }: RoleViewP
                         <Ionicons name="arrow-forward-circle" size={40} color="rgba(255,255,255,0.3)" />
                     </View>
                 </LinearGradient>
-            </TouchableOpacity>
+            </AnimatedTouchable>
 
             <TouchableOpacity
                 style={styles.signOutButton}
                 onPress={handleSignOut}
+                disabled={loading}
             >
                 <Ionicons name="log-out-outline" size={20} color="#94A3B8" style={{ marginRight: 8 }} />
                 <Text style={styles.signOutText}>Sign Out from Ashraye</Text>

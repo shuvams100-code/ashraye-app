@@ -1,25 +1,27 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, ScrollView, TextInput, ActivityIndicator, Alert, SafeAreaView, Platform, StatusBar } from 'react-native';
 import { updateUserProfile } from '../lib/supabase';
 import Slider from '@react-native-community/slider';
 import {
     Home,
-    Map,
+    Map as MapIcon,
     DollarSign,
     CheckCircle,
-    ArrowRight,
-    ArrowLeft
+    Building2,
+    Castle,
 } from 'lucide-react-native';
+import { Ionicons } from '@expo/vector-icons';
 
 interface PreferencesViewProps {
     onComplete: () => void;
+    onBack?: () => void;
 }
 
 type Intent = 'buy' | 'rent';
-type PropertyType = 'apartment' | 'villa' | 'plot';
+type PropertyType = 'apartment' | 'villa' | 'independent' | 'plot';
 type BHK = '1' | '2' | '3' | '4+';
 
-export default function PreferencesView({ onComplete }: PreferencesViewProps) {
+export default function PreferencesView({ onComplete, onBack }: PreferencesViewProps) {
     const [step, setStep] = useState(1);
     const [loading, setLoading] = useState(false);
 
@@ -30,6 +32,16 @@ export default function PreferencesView({ onComplete }: PreferencesViewProps) {
     // Store values as numbers for logic, format string for display
     const [minPrice, setMinPrice] = useState('0');
     const [sliderValue, setSliderValue] = useState(0); // For slider, e.g. lakhs
+    const [isManualBudget, setIsManualBudget] = useState(false);
+    const [manualMin, setManualMin] = useState('');
+    const [location, setLocation] = useState('');
+
+    const [manualMax, setManualMax] = useState('');
+
+    // Autocomplete State
+    const [suggestions, setSuggestions] = useState<Array<{ display_name: string }>>([]);
+    const [showSuggestions, setShowSuggestions] = useState(false);
+    const searchTimeout = useRef<NodeJS.Timeout | undefined>(undefined);
 
     const getFormatPrice = (val: number) => {
         if (intent === 'rent') return `₹${(val).toLocaleString()}`;
@@ -40,7 +52,6 @@ export default function PreferencesView({ onComplete }: PreferencesViewProps) {
     // Buy: Slider 0-500 (Lakhs). 500L = 5Cr. value * 100000
     // Rent: Slider 0-100 (Thousands). value * 1000
     const maxPriceValue = intent === 'rent' ? sliderValue * 1000 : sliderValue * 100000;
-
     const nextStep = () => {
         if (step === 1 && !intent) return;
         if (step === 2 && !propertyType) return;
@@ -53,11 +64,43 @@ export default function PreferencesView({ onComplete }: PreferencesViewProps) {
 
         if (step === 3 && !bhk) return;
 
-        setStep(step + 1);
+        // Step 4 Validation (Budget)
+        if (step === 4) {
+            if (isManualBudget) {
+                const min = parseInt(manualMin.replace(/[^0-9]/g, '')) || 0;
+                const max = parseInt(manualMax.replace(/[^0-9]/g, '')) || 0;
+                if (max === 0) {
+                    Alert.alert('Required', 'Please enter a maximum budget.');
+                    return;
+                }
+                if (max < min) {
+                    Alert.alert('Invalid Range', 'Maximum budget cannot be less than minimum.');
+                    return;
+                }
+            } else {
+                if (maxPriceValue === 0) {
+                    Alert.alert('Required', 'Please set a max budget.');
+                    return;
+                }
+            }
+        }
+
+        if (step === 5 && !location.trim()) {
+            Alert.alert('Required', 'Please enter a location.');
+            return;
+        }
+
+        // Final Step Check
+        if (step < 5) {
+            setStep(step + 1);
+        }
     };
 
     const prevStep = () => {
-        if (step === 1) return;
+        if (step === 1) {
+            if (onBack) onBack();
+            return;
+        }
         if (step === 4 && propertyType === 'plot') {
             setStep(2); // Go back to Type, skipping BHK
             return;
@@ -66,9 +109,18 @@ export default function PreferencesView({ onComplete }: PreferencesViewProps) {
     };
 
     const handleFinish = async () => {
-        if (maxPriceValue === 0) {
-            Alert.alert('Required', 'Please set a max budget.');
+        if (!location.trim()) {
+            Alert.alert('Required', 'Please enter a preferred location.');
             return;
+        }
+
+        // Parse final budget again safely
+        let finalMin = parseInt(minPrice);
+        let finalMax = maxPriceValue;
+
+        if (isManualBudget) {
+            finalMin = parseInt(manualMin.replace(/[^0-9]/g, '')) || 0;
+            finalMax = parseInt(manualMax.replace(/[^0-9]/g, '')) || 0;
         }
 
         setLoading(true);
@@ -78,8 +130,9 @@ export default function PreferencesView({ onComplete }: PreferencesViewProps) {
                     intent,
                     propertyType,
                     bhk: propertyType === 'plot' ? null : bhk,
-                    budgetMin: parseInt(minPrice),
-                    budgetMax: maxPriceValue
+                    budgetMin: finalMin,
+                    budgetMax: finalMax,
+                    location: location.trim(),
                 }
             });
             onComplete();
@@ -88,6 +141,41 @@ export default function PreferencesView({ onComplete }: PreferencesViewProps) {
         } finally {
             setLoading(false);
         }
+    };
+
+    const fetchSuggestions = async (query: string) => {
+        if (query.length < 3) {
+            setSuggestions([]);
+            return;
+        }
+        try {
+            const response = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&addressdetails=1&limit=3&countrycodes=in`, {
+                headers: {
+                    'User-Agent': 'AshrayeApp/1.0'
+                }
+            });
+            const data = await response.json();
+            if (Array.isArray(data)) {
+                setSuggestions(data);
+                setShowSuggestions(true);
+            }
+        } catch (error) {
+            console.log('Autocomplete Error:', error);
+        }
+    };
+
+    const handleCityChange = (text: string) => {
+        setLocation(text);
+        if (searchTimeout.current) clearTimeout(searchTimeout.current);
+        searchTimeout.current = setTimeout(() => {
+            fetchSuggestions(text);
+        }, 800); // 800ms debounce
+    };
+
+    const selectSuggestion = (address: string) => {
+        setLocation(address);
+        setSuggestions([]);
+        setShowSuggestions(false);
     };
 
     const renderStep1_Intent = () => (
@@ -127,7 +215,8 @@ export default function PreferencesView({ onComplete }: PreferencesViewProps) {
                     activeOpacity={0.7}
                     onPress={() => setPropertyType('apartment')}
                 >
-                    <Text style={[styles.optionText, propertyType === 'apartment' && styles.selectedOptionText]}>Apartment</Text>
+                    <Building2 size={32} color={propertyType === 'apartment' ? '#FFF' : '#64748B'} />
+                    <Text style={[styles.optionText, propertyType === 'apartment' && styles.selectedOptionText, { marginTop: 12 }]}>Apartment</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -135,15 +224,26 @@ export default function PreferencesView({ onComplete }: PreferencesViewProps) {
                     activeOpacity={0.7}
                     onPress={() => setPropertyType('villa')}
                 >
-                    <Text style={[styles.optionText, propertyType === 'villa' && styles.selectedOptionText]}>Villa</Text>
+                    <Castle size={32} color={propertyType === 'villa' ? '#FFF' : '#64748B'} />
+                    <Text style={[styles.optionText, propertyType === 'villa' && styles.selectedOptionText, { marginTop: 12 }]}>Villa</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                    style={[styles.gridOptionFull, propertyType === 'plot' && styles.selectedOption]}
+                    style={[styles.gridOption, propertyType === 'independent' && styles.selectedOption]}
+                    activeOpacity={0.7}
+                    onPress={() => setPropertyType('independent')}
+                >
+                    <Home size={32} color={propertyType === 'independent' ? '#FFF' : '#64748B'} />
+                    <Text style={[styles.optionText, propertyType === 'independent' && styles.selectedOptionText, { marginTop: 12 }]}>House</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                    style={[styles.gridOption, propertyType === 'plot' && styles.selectedOption]}
                     activeOpacity={0.7}
                     onPress={() => setPropertyType('plot')}
                 >
-                    <Text style={[styles.optionText, propertyType === 'plot' && styles.selectedOptionText]}>Plot / Vacant Land</Text>
+                    <MapIcon size={32} color={propertyType === 'plot' ? '#FFF' : '#64748B'} />
+                    <Text style={[styles.optionText, propertyType === 'plot' && styles.selectedOptionText, { marginTop: 12 }]}>Plot / Land</Text>
                 </TouchableOpacity>
             </View>
         </View>
@@ -151,8 +251,8 @@ export default function PreferencesView({ onComplete }: PreferencesViewProps) {
 
     const renderStep3_Config = () => (
         <View style={styles.stepContainer}>
-            <Text style={styles.question}>Bedrooms (BHK)</Text>
-            <Text style={styles.subQuestion}>How many bedrooms do you need?</Text>
+            <Text style={styles.question}>How big do you want your home to be?</Text>
+            <Text style={styles.subQuestion}>Pick the size that fits your lifestyle perfectly.</Text>
             <View style={styles.chipContainer}>
                 {['1', '2', '3', '4+'].map((opt) => (
                     <TouchableOpacity
@@ -173,7 +273,7 @@ export default function PreferencesView({ onComplete }: PreferencesViewProps) {
         const label = isRent ? 'Monthly Maximum' : 'Total Maximum';
         const maxLimit = isRent ? 100 : 500; // 100k or 500L (5Cr)
 
-        // Derived display string
+        // Derived display string for slider
         let displayMax = '';
         if (isRent) {
             displayMax = sliderValue === 0 ? 'Any' : `Under ₹${sliderValue}k / mo`;
@@ -185,43 +285,126 @@ export default function PreferencesView({ onComplete }: PreferencesViewProps) {
 
         return (
             <View style={styles.stepContainer}>
-                <Text style={styles.question}>Set your Budget</Text>
-                <Text style={styles.subQuestion}>{label}</Text>
+                <Text style={styles.question}>What’s a comfortable budget for you?</Text>
+                <Text style={styles.subQuestion}>We'll find you the best homes within this range.</Text>
 
-                <View style={styles.budgetDisplay}>
-                    <Text style={styles.budgetValue}>{displayMax}</Text>
-                </View>
+                {isManualBudget ? (
+                    <View style={styles.manualContainer}>
+                        <View style={styles.inputGroup}>
+                            <Text style={styles.inputLabel}>Minimum ({isRent ? '₹ / mo' : '₹'})</Text>
+                            <TextInput
+                                style={styles.input}
+                                placeholder="Min Price"
+                                keyboardType="numeric"
+                                value={manualMin}
+                                onChangeText={setManualMin}
+                                placeholderTextColor="#94A3B8"
+                            />
+                        </View>
+                        <View style={styles.inputGroup}>
+                            <Text style={styles.inputLabel}>Maximum ({isRent ? '₹ / mo' : '₹'})</Text>
+                            <TextInput
+                                style={styles.input}
+                                placeholder="Max Price"
+                                keyboardType="numeric"
+                                value={manualMax}
+                                onChangeText={setManualMax}
+                                placeholderTextColor="#94A3B8"
+                            />
+                        </View>
+                    </View>
+                ) : (
+                    <>
+                        <View style={styles.budgetDisplay}>
+                            <Text style={styles.budgetValue}>{displayMax}</Text>
+                        </View>
 
-                <Slider
-                    style={{ width: '100%', height: 40, marginTop: 20 }}
-                    minimumValue={0}
-                    maximumValue={maxLimit}
-                    step={isRent ? 1 : 5}
-                    value={sliderValue}
-                    onValueChange={setSliderValue}
-                    minimumTrackTintColor="#2563EB"
-                    maximumTrackTintColor="#CBD5E1"
-                    thumbTintColor="#2563EB"
-                />
+                        <Slider
+                            style={{ width: '100%', height: 40, marginTop: 20 }}
+                            minimumValue={0}
+                            maximumValue={maxLimit}
+                            step={isRent ? 1 : 5}
+                            value={sliderValue}
+                            onValueChange={setSliderValue}
+                            minimumTrackTintColor="#2563EB"
+                            maximumTrackTintColor="#CBD5E1"
+                            thumbTintColor="#2563EB"
+                        />
 
-                <View style={styles.limitLabels}>
-                    <Text style={styles.smallLabel}>Min</Text>
-                    <Text style={styles.smallLabel}>{isRent ? '1 Lakh' : '5 Cr+'}</Text>
-                </View>
+                        <View style={styles.limitLabels}>
+                            <Text style={styles.smallLabel}>Min</Text>
+                            <Text style={styles.smallLabel}>{isRent ? '1 Lakh' : '5 Cr+'}</Text>
+                        </View>
+                    </>
+                )}
+
+                <TouchableOpacity
+                    style={styles.toggleModeBtn}
+                    onPress={() => setIsManualBudget(!isManualBudget)}
+                >
+                    <Text style={styles.toggleModeText}>
+                        {isManualBudget ? 'Use Slider instead' : 'Enter manually'}
+                    </Text>
+                </TouchableOpacity>
 
             </View>
         );
     };
+
+    const renderStep5_Location = () => (
+        <View style={styles.stepContainer}>
+            <Text style={styles.question}>Where do you want to live?</Text>
+            <Text style={styles.subQuestion}>Enter the city or area you are interested in.</Text>
+
+            <View style={{ zIndex: 100 }}>
+                <View style={styles.inputGroup}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, paddingHorizontal: 16 }}>
+                        <MapIcon size={20} color="#64748B" style={{ marginRight: 10 }} />
+                        <TextInput
+                            style={{ flex: 1, paddingVertical: 16, fontSize: 16, fontFamily: 'Poppins_500Medium', color: '#334155' }}
+                            placeholder="e.g. Indiranagar, Bangalore"
+                            placeholderTextColor="#94A3B8"
+                            value={location}
+                            onChangeText={handleCityChange}
+                        />
+                    </View>
+                </View>
+
+                {/* Suggestions List Dropdown */}
+                {showSuggestions && suggestions.length > 0 && (
+                    <View style={styles.suggestionsContainer}>
+                        {suggestions.map((item, index) => (
+                            <TouchableOpacity
+                                key={index}
+                                style={styles.suggestionItem}
+                                onPress={() => selectSuggestion(item.display_name)}
+                            >
+                                <MapIcon size={18} color="#64748B" style={{ marginRight: 10 }} />
+                                <Text style={styles.suggestionText} numberOfLines={2}>
+                                    {item.display_name}
+                                </Text>
+                            </TouchableOpacity>
+                        ))}
+                    </View>
+                )}
+            </View>
+        </View>
+    );
 
     return (
         <SafeAreaView style={styles.safeArea}>
             <View style={styles.container}>
                 {/* Header */}
                 <View style={styles.header}>
-                    <View style={styles.progressBarBg}>
-                        <View style={[styles.progressBarFill, { width: `${(step / 4) * 100}%` }]} />
+                    <View style={styles.headerTopRow}>
+                        <TouchableOpacity onPress={prevStep} style={styles.headerBackBtn}>
+                            <Ionicons name="arrow-back" size={24} color="#1E293B" />
+                        </TouchableOpacity>
+                        <Text style={styles.stepIndicator}>Step {step} of 5</Text>
                     </View>
-                    <Text style={styles.stepIndicator}>Step {step} of 4</Text>
+                    <View style={styles.progressBarBg}>
+                        <View style={[styles.progressBarFill, { width: `${(step / 5) * 100}%` }]} />
+                    </View>
                 </View>
 
                 <ScrollView contentContainerStyle={styles.content}>
@@ -229,31 +412,24 @@ export default function PreferencesView({ onComplete }: PreferencesViewProps) {
                     {step === 2 && renderStep2_Type()}
                     {step === 3 && renderStep3_Config()}
                     {step === 4 && renderStep4_Budget()}
+                    {step === 5 && renderStep5_Location()}
                 </ScrollView>
 
-                {/* Footer - Safe area handled via padding */}
+                {/* Footer - Full Width Button */}
                 <View style={styles.footer}>
                     <TouchableOpacity
-                        style={[styles.navButton, styles.backButton, step === 1 && { opacity: 0 }]}
-                        onPress={prevStep}
-                        disabled={step === 1 || loading}
-                    >
-                        <ArrowLeft size={24} color="#64748B" />
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                        style={[styles.navButton, styles.nextButton, loading && styles.disabledButton]}
-                        onPress={step === 4 ? handleFinish : nextStep}
+                        style={[styles.nextButton, loading && styles.disabledButton]}
+                        onPress={step === 5 ? handleFinish : nextStep}
                         disabled={loading}
                         activeOpacity={0.8}
                     >
                         {loading ? (
                             <ActivityIndicator color="#FFF" />
                         ) : (
-                            <>
-                                <Text style={styles.nextButtonText}>{step === 4 ? 'Show Homes' : 'Next'}</Text>
-                                <ArrowRight size={20} color="#FFF" />
-                            </>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+                                <Text style={styles.nextButtonText}>{step === 5 ? 'Show Homes' : 'Next'}</Text>
+                                <Ionicons name="arrow-forward" size={20} color="#FFF" />
+                            </View>
                         )}
                     </TouchableOpacity>
                 </View>
@@ -276,12 +452,20 @@ const styles = StyleSheet.create({
         paddingTop: 20,
         paddingBottom: 10,
     },
+    headerTopRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 15,
+    },
+    headerBackBtn: {
+        padding: 4,
+        marginLeft: -4,
+    },
     stepIndicator: {
-        fontSize: 12,
-        color: '#94A3B8',
+        fontSize: 13,
+        color: '#64748B',
         fontFamily: 'Poppins_600SemiBold',
-        marginTop: 8,
-        textAlign: 'right',
     },
     progressBarBg: {
         height: 6,
@@ -297,15 +481,13 @@ const styles = StyleSheet.create({
     content: {
         padding: 24,
         flexGrow: 1,
+        justifyContent: 'center',
+        paddingTop: '15%',
     },
     footer: {
-        paddingHorizontal: 24,
-        paddingBottom: 40, // Increased for safe area
-        paddingTop: 20,
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
         backgroundColor: '#F8FAFC',
+        // Lift button above Android Navigation Bar
+        paddingBottom: Platform.OS === 'android' ? 48 : 0,
     },
     question: {
         fontSize: 28,
@@ -415,32 +597,28 @@ const styles = StyleSheet.create({
         fontFamily: 'Poppins_600SemiBold',
     },
     navButton: {
-        height: 56,
-        borderRadius: 28,
-        justifyContent: 'center',
-        alignItems: 'center',
+        // Redundant with updated nextButton
     },
     backButton: {
-        width: 56,
-        backgroundColor: '#E2E8F0',
+        // Redundant
     },
     nextButton: {
-        flex: 1,
-        marginLeft: 16,
-        flexDirection: 'row',
+        width: '100%',
+        height: 64, // Standard height
         backgroundColor: '#2563EB', // Brand Blue
-        shadowColor: '#2563EB',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.3,
-        shadowRadius: 16,
-        elevation: 8,
+        justifyContent: 'center',
+        alignItems: 'center',
+        flexDirection: 'row',
+        // Sharp corners for end-to-end look
+        borderRadius: 0,
+        marginBottom: 0,
     },
     disabledButton: {
         opacity: 0.7,
     },
     nextButtonText: {
         color: '#FFF',
-        fontSize: 16,
+        fontSize: 18,
         fontFamily: 'Poppins_600SemiBold',
         marginRight: 8,
     },
@@ -462,5 +640,73 @@ const styles = StyleSheet.create({
         color: '#94A3B8',
         fontSize: 12,
         fontFamily: 'Poppins_400Regular',
+    },
+    manualContainer: {
+        marginTop: 20,
+    },
+    inputGroup: {
+        marginBottom: 16,
+    },
+    inputLabel: {
+        fontSize: 14,
+        color: '#64748B',
+        marginBottom: 8,
+        fontFamily: 'Poppins_500Medium',
+    },
+    input: {
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+        borderRadius: 12,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        fontSize: 16,
+        color: '#334155',
+        fontFamily: 'Poppins_500Medium',
+    },
+    toggleModeBtn: {
+        marginTop: 24,
+        alignSelf: 'center',
+    },
+    toggleModeText: {
+        fontSize: 14,
+        color: '#2563EB',
+        fontFamily: 'Poppins_600SemiBold',
+        textDecorationLine: 'underline',
+    },
+    suggestionsContainer: {
+        marginTop: 6,
+        backgroundColor: '#FFFFFF',
+        borderRadius: 16,
+        paddingVertical: 8,
+        paddingHorizontal: 5,
+        // Stronger shadow for floating effect
+        shadowColor: '#64748B',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.2,
+        shadowRadius: 12,
+        elevation: 10,
+        borderWidth: 1,
+        borderColor: '#F1F5F9',
+        position: 'absolute',
+        width: '100%',
+        top: '100%',
+        zIndex: 200, // Top of everything
+    },
+    suggestionItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 12,
+        paddingHorizontal: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: '#F8FAFC',
+    },
+    suggestionText: {
+        flex: 1,
+        color: '#334155',
+        fontSize: 14,
+        fontWeight: '500',
+        fontFamily: 'Poppins_400Regular',
+        lineHeight: 20,
     },
 });
