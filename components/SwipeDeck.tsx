@@ -14,33 +14,64 @@ const DUMMY_PROPERTIES = [
         title: 'Luxury 3BHK Apartment',
         price: '₹2.5 Cr',
         image: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80',
-        location: 'Banjara Hills, Hyderabad'
+        location: 'Banjara Hills, Hyderabad',
+        bhk: '3 BHK',
+        type: 'APARTMENT',
+        area: '1800 sqft',
+        amenities: ['Pool', 'Gym', 'Parking'],
+        description: 'A beautiful luxury apartment in the heart of the city.',
+        gallery: [
+            'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80',
+            'https://images.unsplash.com/photo-1493809842364-78817add7ffb?auto=format&fit=crop&w=800&q=80',
+            'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80'
+        ]
     },
     {
         id: 2,
         title: 'Modern Villa with Pool',
         price: '₹5.8 Cr',
         image: 'https://images.unsplash.com/photo-1613490493576-7fde63acd811?auto=format&fit=crop&w=800&q=80',
-        location: 'Jubilee Hills, Hyderabad'
+        location: 'Jubilee Hills, Hyderabad',
+        bhk: '4 BHK',
+        type: 'VILLA',
+        area: '4500 sqft',
+        amenities: ['Pool', 'Garden', 'Security'],
+        description: 'Exquisite modern villa featuring a private infinity pool.',
+        gallery: [
+            'https://images.unsplash.com/photo-1613490493576-7fde63acd811?auto=format&fit=crop&w=800&q=80',
+            'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=800&q=80',
+            'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80'
+        ]
     },
     {
         id: 3,
         title: 'Cozy Studio Suite',
         price: '₹85 Lakh',
         image: 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80',
-        location: 'Gachibowli, Hyderabad'
+        location: 'Gachibowli, Hyderabad',
+        bhk: 'Studio',
+        type: 'SUITE',
+        area: '550 sqft',
+        amenities: ['WiFi', 'Power Backup', 'Gym'],
+        description: 'Perfect for young professionals, this studio offers modern living.',
+        gallery: [
+            'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80',
+            'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80'
+        ]
     }
 ];
 
 export default function SwipeDeck({
     onLogout,
     onOpenProfile,
+    onSelectProperty,
     userIntent = 'buy',
     userPropertyType,
     userName = 'User'
 }: {
     onLogout: () => void,
     onOpenProfile: () => void,
+    onSelectProperty: (property: any) => void,
     userIntent?: 'buy' | 'rent',
     userPropertyType?: string,
     userName?: string
@@ -102,7 +133,8 @@ export default function SwipeDeck({
 
     const panResponder = useRef(
         PanResponder.create({
-            onStartShouldSetPanResponder: () => true,
+            onStartShouldSetPanResponder: () => false,
+            onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dx) > 5 || Math.abs(gesture.dy) > 5,
             onPanResponderMove: (_, gesture) => {
                 position.setValue({ x: gesture.dx, y: gesture.dy });
             },
@@ -149,12 +181,18 @@ export default function SwipeDeck({
                         ]}
                         {...panResponder.panHandlers}
                     >
-                        <Image source={{ uri: item.image }} style={styles.image} />
-                        <View style={styles.cardInfo}>
-                            <Text style={styles.title}>{item.title}</Text>
-                            <Text style={styles.location}>{item.location}</Text>
-                            <Text style={styles.price}>{item.price}</Text>
-                        </View>
+                        <TouchableOpacity
+                            activeOpacity={1}
+                            style={{ flex: 1 }}
+                            onPress={() => onSelectProperty(item)}
+                        >
+                            <Image source={{ uri: item.image }} style={styles.image} />
+                            <View style={styles.cardInfo}>
+                                <Text style={styles.title}>{item.title}</Text>
+                                <Text style={styles.location}>{item.location}</Text>
+                                <Text style={styles.price}>{item.price}</Text>
+                            </View>
+                        </TouchableOpacity>
                     </Animated.View>
                 );
             }

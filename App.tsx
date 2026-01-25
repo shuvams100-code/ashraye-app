@@ -16,6 +16,10 @@ import RoleView from './components/RoleView';
 import PreferencesView from './components/PreferencesView';
 import SwipeDeck from './components/SwipeDeck';
 import UserProfileView from './components/UserProfileView';
+import PropertyDetailView from './components/PropertyDetailView';
+import SellerDashboard from './components/SellerDashboard';
+import AddPropertyView from './components/AddPropertyView';
+import PropertyFormView from './components/PropertyFormView';
 import { updateUserProfile } from './lib/supabase';
 import {
   useFonts,
@@ -24,7 +28,7 @@ import {
   Poppins_700Bold
 } from '@expo-google-fonts/poppins';
 
-type AppScreen = 'login' | 'profile' | 'role' | 'preferences' | 'home' | 'user-profile';
+type AppScreen = 'login' | 'profile' | 'role' | 'preferences' | 'home' | 'user-profile' | 'property-detail' | 'seller-home' | 'add-property' | 'property-form';
 
 interface ProfileData {
   fullName: string;
@@ -47,6 +51,8 @@ export default function App() {
   const [tempProfile, setTempProfile] = useState<ProfileData>({ fullName: '', phone: '', city: '' });
   const [userRole, setUserRole] = useState<'buyer' | 'seller' | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [selectedProperty, setSelectedProperty] = useState<any>(null);
+  const [selectedPlot, setSelectedPlot] = useState<number | null>(null);
 
   const checkUserStatus = useCallback(async () => {
     setLoading(true);
@@ -113,7 +119,7 @@ export default function App() {
           if (profileData.preferences) {
             setUserPreferences(profileData.preferences);
           }
-          setCurrentScreen('home');
+          setCurrentScreen(profileData.role === 'seller' ? 'seller-home' : 'home');
         }
       } else {
         console.log('Session check: No session');
@@ -152,8 +158,8 @@ export default function App() {
       setUserRole(role);
       if (role === 'buyer') {
         setCurrentScreen('preferences');
-      } else {
-        setCurrentScreen('home');
+      } else { // Seller
+        setCurrentScreen('seller-home');
       }
     } catch (error: any) {
       Alert.alert('Error Saving Profile', error.message);
@@ -254,9 +260,46 @@ export default function App() {
         />;
       case 'user-profile':
         return <UserProfileView
-          onBack={() => setCurrentScreen('home')}
+          onBack={() => {
+            if (userRole === 'seller') {
+              setCurrentScreen('seller-home');
+            } else {
+              setCurrentScreen('home');
+            }
+          }}
           profileData={tempProfile}
           onUpdate={handleProfileUpdate}
+          onLogout={async () => {
+            await supabase.auth.signOut();
+            setCurrentScreen('login');
+          }}
+          onDeleteAccount={() => {
+            Alert.alert(
+              'Delete Account',
+              'Are you sure you want to delete your account? This action cannot be undone.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Delete',
+                  style: 'destructive',
+                  onPress: async () => {
+                    setLoading(true);
+                    const { error } = await supabase.rpc('delete_user');
+
+                    if (!error) {
+                      await supabase.auth.signOut();
+                      setCurrentScreen('login');
+                      Alert.alert('Account Deleted', 'Your account and all data have been permanently removed.');
+                    } else {
+                      Alert.alert('Error', 'Could not delete account. Please try again.');
+                      console.error('Delete error:', error);
+                    }
+                    setLoading(false);
+                  }
+                }
+              ]
+            );
+          }}
         />;
       case 'home':
         return <SwipeDeck
@@ -268,6 +311,39 @@ export default function App() {
           userIntent={userPreferences?.intent || 'buy'}
           userPropertyType={userPreferences?.propertyType}
           userName={tempProfile.fullName}
+          onSelectProperty={(property) => {
+            setSelectedProperty(property);
+            setCurrentScreen('property-detail');
+          }}
+        />;
+      case 'seller-home':
+        return <SellerDashboard
+          userName={tempProfile.fullName}
+          onAddProperty={() => setCurrentScreen('add-property')}
+          onOpenProfile={() => setCurrentScreen('user-profile')}
+          onLogout={async () => {
+            await supabase.auth.signOut();
+            setCurrentScreen('login');
+          }}
+        />;
+      case 'add-property':
+        return <AddPropertyView
+          onBack={() => setCurrentScreen('seller-home')}
+          onSelectPlot={(plot) => {
+            setSelectedPlot(plot);
+            setCurrentScreen('property-form');
+          }}
+          usedPlots={[]} // Will be populated from listing data later
+        />;
+      case 'property-form':
+        return <PropertyFormView
+          plotNumber={selectedPlot || 1}
+          onBack={() => setCurrentScreen('add-property')}
+        />;
+      case 'property-detail':
+        return <PropertyDetailView
+          property={selectedProperty}
+          onBack={() => setCurrentScreen('home')}
         />;
       default:
         return <LoginView onLoginSuccess={checkUserStatus} />;

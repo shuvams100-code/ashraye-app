@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, SafeAreaView, Platform, StatusBar, Modal, TextInput, KeyboardAvoidingView, ScrollView, Alert, ActivityIndicator } from 'react-native';
-import { ChevronLeft, User, Edit2, X } from 'lucide-react-native';
+import { ChevronLeft, User, Edit2, X, LogOut, Trash2 } from 'lucide-react-native';
 
 interface ProfileData {
     fullName: string;
@@ -11,10 +11,12 @@ interface ProfileData {
 interface UserProfileViewProps {
     onBack: () => void;
     onUpdate: (data: ProfileData) => Promise<void>;
+    onLogout: () => void;
+    onDeleteAccount: () => void;
     profileData: ProfileData;
 }
 
-export default function UserProfileView({ onBack, onUpdate, profileData }: UserProfileViewProps) {
+export default function UserProfileView({ onBack, onUpdate, onLogout, onDeleteAccount, profileData }: UserProfileViewProps) {
     const [editVisible, setEditVisible] = useState(false);
     const [loading, setLoading] = useState(false);
     const [formData, setFormData] = useState<ProfileData>(profileData);
@@ -69,6 +71,23 @@ export default function UserProfileView({ onBack, onUpdate, profileData }: UserP
                         {/* Edit Icon */}
                         <TouchableOpacity style={styles.editButton} onPress={() => setEditVisible(true)}>
                             <Edit2 size={20} color="#64748B" />
+                        </TouchableOpacity>
+                    </View>
+
+                    {/* Auth Actions Section */}
+                    <View style={styles.authActions}>
+                        <TouchableOpacity style={styles.logoutButton} onPress={onLogout}>
+                            <View style={styles.logoutContent}>
+                                <LogOut size={20} color="#64748B" />
+                                <Text style={styles.logoutText}>Log Out</Text>
+                            </View>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity style={styles.deleteButton} onPress={onDeleteAccount}>
+                            <View style={styles.logoutContent}>
+                                <Trash2 size={20} color="#E11D48" />
+                                <Text style={styles.deleteText}>Delete Account</Text>
+                            </View>
                         </TouchableOpacity>
                     </View>
                 </View>
@@ -260,6 +279,41 @@ const styles = StyleSheet.create({
     },
     saveButtonText: {
         color: '#FFFFFF',
+        fontSize: 16,
+        fontFamily: 'Poppins_600SemiBold',
+    },
+    authActions: {
+        marginTop: 40,
+        paddingHorizontal: 24,
+        gap: 16,
+    },
+    logoutButton: {
+        backgroundColor: '#F8FAFC',
+        padding: 18,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+    },
+    deleteButton: {
+        backgroundColor: '#FFF1F2',
+        padding: 18,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: '#FFE4E6',
+    },
+    logoutContent: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 10,
+    },
+    logoutText: {
+        color: '#64748B',
+        fontSize: 16,
+        fontFamily: 'Poppins_600SemiBold',
+    },
+    deleteText: {
+        color: '#E11D48',
         fontSize: 16,
         fontFamily: 'Poppins_600SemiBold',
     }

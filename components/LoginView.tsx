@@ -9,6 +9,9 @@ import {
     ActivityIndicator,
     Alert,
     Dimensions,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
@@ -224,194 +227,221 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
     };
 
     const renderLoginView = () => (
-        <View style={styles.mainContent}>
-            <View style={styles.headerSection}>
-                <Animated.Image
-                    source={require('../assets/logo.png')}
-                    style={[styles.logo, { transform: [{ scale: scaleValue }] }]}
-                    resizeMode="contain"
-                />
-                <View style={styles.textSection}>
-                    <Text style={styles.title}>ASHRAYE</Text>
-                    <Text style={styles.subtitle}>Belongs To You </Text>
-                </View>
-            </View>
-
-            <View style={styles.cardContainer}>
-                {/* 1. Google Button (Top) */}
-                <TouchableOpacity
-                    style={[styles.googleButton, !isGoogleAuthAvailable() && styles.disabledGoogleButton]}
-                    onPress={async () => {
-                        const result = await googleSignIn();
-                        if (result?.idToken) {
-                            Alert.alert('Success', 'Google token received. Backend integration in progress.');
-                        }
-                    }}
-                >
-                    <View style={styles.googleButtonInner}>
-                        <GoogleIcon width={20} height={20} />
-                        <Text style={[styles.googleButtonText, !isGoogleAuthAvailable() && { color: "#A0AEC0" }]}>
-                            {authMode === 'login' ? 'Sign in with Google' : 'Sign up with Google'}
-                        </Text>
-                    </View>
-                </TouchableOpacity>
-
-                {/* 2. Divider */}
-                <View style={styles.dividerContainer}>
-                    <View style={styles.dividerLine} />
-                    <Text style={styles.dividerText}>or with email</Text>
-                    <View style={styles.dividerLine} />
-                </View>
-
-                {/* 3. Email Inputs */}
-                <View style={styles.inputContainer}>
-                    <View style={styles.fieldContainer}>
-                        <TextInput
-                            style={styles.fieldInput}
-                            placeholder="Email address"
-                            placeholderTextColor="#A0AEC0"
-                            value={email}
-                            onChangeText={setEmail}
-                            autoCapitalize="none"
-                            keyboardType="email-address"
+        <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={{ flex: 1 }}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? 60 : 20}
+        >
+            <ScrollView
+                contentContainerStyle={styles.scrollContainer}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+            >
+                <View style={styles.mainContent}>
+                    <View style={styles.headerSection}>
+                        <Animated.Image
+                            source={require('../assets/logo.png')}
+                            style={[styles.logo, { transform: [{ scale: scaleValue }] }]}
+                            resizeMode="contain"
                         />
+                        <View style={styles.textSection}>
+                            <Text style={styles.title}>ASHRAYE</Text>
+                            <Text style={styles.subtitle}>Belongs To You </Text>
+                        </View>
                     </View>
 
-                    <View style={styles.fieldContainer}>
-                        <TextInput
-                            style={styles.fieldInput}
-                            placeholder="Password"
-                            placeholderTextColor="#A0AEC0"
-                            value={password}
-                            onChangeText={setPassword}
-                            secureTextEntry={!showPassword}
-                        />
+                    <View style={styles.cardContainer}>
+                        {/* 1. Google Button (Top) */}
                         <TouchableOpacity
-                            style={styles.eyeIcon}
-                            onPress={() => setShowPassword(!showPassword)}
+                            style={[styles.googleButton, !isGoogleAuthAvailable() && styles.disabledGoogleButton]}
+                            onPress={async () => {
+                                const result = await googleSignIn();
+                                if (result?.idToken) {
+                                    Alert.alert('Success', 'Google token received. Backend integration in progress.');
+                                }
+                            }}
                         >
-                            <Ionicons
-                                name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                                size={22}
-                                color="#A0AEC0"
-                            />
+                            <View style={styles.googleButtonInner}>
+                                <GoogleIcon width={20} height={20} />
+                                <Text style={[styles.googleButtonText, !isGoogleAuthAvailable() && { color: "#A0AEC0" }]}>
+                                    {authMode === 'login' ? 'Sign in with Google' : 'Sign up with Google'}
+                                </Text>
+                            </View>
                         </TouchableOpacity>
-                    </View>
 
-                    <TouchableOpacity
-                        style={[styles.buttonWrapper, loading && styles.disabledButton]}
-                        onPress={authMode === 'login' ? handleLogin : handleSignup}
-                        disabled={loading}
-                    >
-                        <LinearGradient
-                            colors={['#0EA5E9', '#22D3EE']}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 0 }}
-                            style={styles.primaryButton}
-                        >
-                            {loading ? (
-                                <ActivityIndicator color="#FFF" />
+                        {/* 2. Divider */}
+                        <View style={styles.dividerContainer}>
+                            <View style={styles.dividerLine} />
+                            <Text style={styles.dividerText}>or with email</Text>
+                            <View style={styles.dividerLine} />
+                        </View>
+
+                        {/* 3. Email Inputs */}
+                        <View style={styles.inputContainer}>
+                            <View style={styles.fieldContainer}>
+                                <TextInput
+                                    style={styles.fieldInput}
+                                    placeholder="Email address"
+                                    placeholderTextColor="#A0AEC0"
+                                    value={email}
+                                    onChangeText={setEmail}
+                                    autoCapitalize="none"
+                                    keyboardType="email-address"
+                                />
+                            </View>
+
+                            <View style={styles.fieldContainer}>
+                                <TextInput
+                                    style={styles.fieldInput}
+                                    placeholder="Password"
+                                    placeholderTextColor="#A0AEC0"
+                                    value={password}
+                                    onChangeText={setPassword}
+                                    secureTextEntry={!showPassword}
+                                />
+                                <TouchableOpacity
+                                    style={styles.eyeIcon}
+                                    onPress={() => setShowPassword(!showPassword)}
+                                >
+                                    <Ionicons
+                                        name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                                        size={22}
+                                        color="#A0AEC0"
+                                    />
+                                </TouchableOpacity>
+                            </View>
+
+                            <TouchableOpacity
+                                style={[styles.buttonWrapper, loading && styles.disabledButton]}
+                                onPress={authMode === 'login' ? handleLogin : handleSignup}
+                                disabled={loading}
+                            >
+                                <LinearGradient
+                                    colors={['#0EA5E9', '#22D3EE']}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 0 }}
+                                    style={styles.primaryButton}
+                                >
+                                    {loading ? (
+                                        <ActivityIndicator color="#FFF" />
+                                    ) : (
+                                        <Text style={styles.buttonText}>{authMode === 'login' ? 'Log In' : 'Sign Up'}</Text>
+                                    )}
+                                </LinearGradient>
+                            </TouchableOpacity>
+                        </View>
+
+                        {/* 4. Footer Switch */}
+                        <View style={styles.footerInner}>
+                            {authMode === 'login' ? (
+                                <Text style={styles.footerText}>
+                                    First time here? <Text style={styles.linkText} onPress={() => setAuthMode('signup')}>Create account</Text>
+                                </Text>
                             ) : (
-                                <Text style={styles.buttonText}>{authMode === 'login' ? 'Log In' : 'Sign Up'}</Text>
+                                <Text style={styles.footerText}>
+                                    Already have an account? <Text style={styles.linkText} onPress={() => setAuthMode('login')}>Log In</Text>
+                                </Text>
                             )}
-                        </LinearGradient>
-                    </TouchableOpacity>
+                        </View>
+                    </View>
                 </View>
-
-                {/* 4. Footer Switch */}
-                <View style={styles.footerInner}>
-                    {authMode === 'login' ? (
-                        <Text style={styles.footerText}>
-                            First time here? <Text style={styles.linkText} onPress={() => setAuthMode('signup')}>Create account</Text>
-                        </Text>
-                    ) : (
-                        <Text style={styles.footerText}>
-                            Already have an account? <Text style={styles.linkText} onPress={() => setAuthMode('login')}>Log In</Text>
-                        </Text>
-                    )}
-                </View>
-            </View>
-
-            {/* Hidden debug or google button if needed later */}
-        </View>
+            </ScrollView>
+        </KeyboardAvoidingView>
     );
 
     const renderVerifyView = () => (
-        <View style={styles.mainContent}>
-            <View style={styles.headerSection}>
-                <LinearGradient
-                    colors={['#0EA5E9', '#E11D48']}
-                    style={styles.iconCircle}
-                >
-                    <Ionicons name="mail-open-outline" size={32} color="#FFF" />
-                </LinearGradient>
-                <Text style={styles.verifyTitle}>Enter Verification Code</Text>
-                <Text style={styles.verifySubtitle}>Sent to: {email}</Text>
-            </View>
-
-            <View style={styles.cardContainer}>
-                <View style={styles.inputContainer}>
-                    <TextInput
-                        style={styles.otpInput}
-                        // User said "do not show any zeros... do not mention a number"
-                        // Let's use a simple text placeholder or empty
-                        placeholder="Enter Code"
-                        placeholderTextColor="#CBD5E0"
-                        value={otp}
-                        onChangeText={setOtp}
-                        keyboardType="number-pad"
-                        maxLength={12} // Increased to 12 just in case
-                        autoFocus
-                    />
-
-                    <TouchableOpacity
-                        style={[styles.buttonWrapper, loading && styles.disabledButton]}
-                        onPress={handleVerifyOTP}
-                        disabled={loading}
-                    >
+        <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={{ flex: 1 }}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? 60 : 20}
+        >
+            <ScrollView
+                contentContainerStyle={styles.scrollContainer}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+            >
+                <View style={styles.mainContent}>
+                    <View style={styles.headerSection}>
                         <LinearGradient
-                            colors={['#E11D48', '#C026D3']}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 0 }}
-                            style={styles.primaryButton}
+                            colors={['#0EA5E9', '#E11D48']}
+                            style={styles.iconCircle}
                         >
-                            {loading ? (
-                                <ActivityIndicator color="#FFF" />
-                            ) : (
-                                <Text style={styles.buttonText}>Verify & Continue</Text>
-                            )}
+                            <Ionicons name="mail-open-outline" size={32} color="#FFF" />
                         </LinearGradient>
-                    </TouchableOpacity>
+                        <Text style={styles.verifyTitle}>Enter Verification Code</Text>
+                        <Text style={styles.verifySubtitle}>Sent to: {email}</Text>
+                    </View>
 
-                    <TouchableOpacity
-                        style={styles.resendButton}
-                        onPress={handleResendOTP}
-                        disabled={loading}
-                    >
-                        <Text style={styles.resendText}>Didn't receive code? Resend</Text>
-                    </TouchableOpacity>
+                    <View style={styles.cardContainer}>
+                        <View style={styles.inputContainer}>
+                            <TextInput
+                                style={styles.otpInput}
+                                // User said "do not show any zeros... do not mention a number"
+                                // Let's use a simple text placeholder or empty
+                                placeholder="Enter Code"
+                                placeholderTextColor="#CBD5E0"
+                                value={otp}
+                                onChangeText={setOtp}
+                                keyboardType="number-pad"
+                                maxLength={12} // Increased to 12 just in case
+                                autoFocus
+                            />
 
-                    <TouchableOpacity
-                        style={styles.backButton}
-                        onPress={() => setView('login')}
-                    >
-                        <Text style={styles.backButtonText}>Wrong email? Go back</Text>
-                    </TouchableOpacity>
+                            <TouchableOpacity
+                                style={[styles.buttonWrapper, loading && styles.disabledButton]}
+                                onPress={handleVerifyOTP}
+                                disabled={loading}
+                            >
+                                <LinearGradient
+                                    colors={['#E11D48', '#C026D3']}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 0 }}
+                                    style={styles.primaryButton}
+                                >
+                                    {loading ? (
+                                        <ActivityIndicator color="#FFF" />
+                                    ) : (
+                                        <Text style={styles.buttonText}>Verify & Continue</Text>
+                                    )}
+                                </LinearGradient>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.resendButton}
+                                onPress={handleResendOTP}
+                                disabled={loading}
+                            >
+                                <Text style={styles.resendText}>Didn't receive code? Resend</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.backButton}
+                                onPress={() => setView('login')}
+                            >
+                                <Text style={styles.backButtonText}>Wrong email? Go back</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
                 </View>
-            </View>
-        </View>
+            </ScrollView>
+        </KeyboardAvoidingView>
     );
 
     return view === 'login' ? renderLoginView() : renderVerifyView();
 }
 
 const styles = StyleSheet.create({
+    scrollContainer: {
+        flexGrow: 1,
+    },
     mainContent: {
         flex: 1,
         alignItems: 'center',
         justifyContent: 'center',
         paddingHorizontal: 25,
         backgroundColor: '#F8FAFC',
+        paddingTop: 30, // Shifted up
+        paddingBottom: 70,
     },
     headerSection: {
         alignItems: 'center',
