@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useRef } from 'react';
 import {
     StyleSheet,
     View,
@@ -8,9 +8,10 @@ import {
     StatusBar,
     Platform,
     ScrollView,
-    Image
+    Image,
+    Animated
 } from 'react-native';
-import { ChevronLeft, Lock } from 'lucide-react-native';
+import { ChevronLeft, Lock, Info } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 interface AddPropertyViewProps {
@@ -21,6 +22,52 @@ interface AddPropertyViewProps {
 
 export default function AddPropertyView({ onBack, onSelectPlot, usedPlots = [] }: AddPropertyViewProps) {
     const plots = Array.from({ length: 10 }, (_, i) => i + 1);
+    const [toastVisible, setToastVisible] = useState(false);
+    const [toastMessage, setToastMessage] = useState('');
+    const fadeAnim = useRef(new Animated.Value(0)).current;
+    const slideAnim = useRef(new Animated.Value(20)).current;
+
+    const showToast = (message: string) => {
+        setToastMessage(message);
+        setToastVisible(true);
+
+        // Reset anims
+        fadeAnim.setValue(0);
+        slideAnim.setValue(20);
+
+        // Entry
+        Animated.parallel([
+            Animated.timing(fadeAnim, {
+                toValue: 1,
+                duration: 400,
+                useNativeDriver: true,
+            }),
+            Animated.spring(slideAnim, {
+                toValue: 0,
+                tension: 50,
+                friction: 7,
+                useNativeDriver: true,
+            })
+        ]).start();
+
+        // Exit after 3s
+        setTimeout(() => {
+            Animated.parallel([
+                Animated.timing(fadeAnim, {
+                    toValue: 0,
+                    duration: 300,
+                    useNativeDriver: true,
+                }),
+                Animated.timing(slideAnim, {
+                    toValue: 10,
+                    duration: 300,
+                    useNativeDriver: true,
+                })
+            ]).start(() => {
+                setToastVisible(false);
+            });
+        }, 3000);
+    };
 
     return (
         <SafeAreaView style={styles.container}>
@@ -51,17 +98,32 @@ export default function AddPropertyView({ onBack, onSelectPlot, usedPlots = [] }
                 <View style={styles.slotsGrid}>
                     {plots.map((plot) => {
                         const isUsed = usedPlots.includes(plot);
-                        const isLocked = plot > 1; // Only Plot 1 is unlocked for now
+                        const isLocked = plot > 1 || isUsed;
+
+                        const handlePress = () => {
+                            if (isUsed) {
+                                showToast('This plot is tied to an active listing. Delete it from dashboard to unlock.');
+                                return;
+                            }
+                            if (plot > 1) {
+                                showToast('Additional slots will be unlocked in a future update. Stay tuned!');
+                                return;
+                            }
+                            onSelectPlot(plot);
+                        };
 
                         return (
                             <TouchableOpacity
                                 key={plot}
-                                style={[styles.slotCard, isLocked && styles.lockedSlot]}
-                                disabled={isLocked}
+                                style={[
+                                    styles.slotCard,
+                                    isLocked && styles.lockedSlot,
+                                    isUsed && styles.usedSlot
+                                ]}
                                 activeOpacity={0.8}
-                                onPress={() => onSelectPlot(plot)}
+                                onPress={handlePress}
                             >
-                                {isLocked ? (
+                                {isLocked && !isUsed ? (
                                     <LinearGradient
                                         colors={['#E2E8F0', '#CBD5E1']}
                                         style={styles.lockedBorderGradient}
@@ -73,18 +135,26 @@ export default function AddPropertyView({ onBack, onSelectPlot, usedPlots = [] }
                                     </LinearGradient>
                                 ) : (
                                     <LinearGradient
-                                        colors={isUsed ? ['#1E293B', '#475569'] : ['#8B5CF6', '#F43F5E']}
+                                        colors={['#8B5CF6', '#F43F5E']}
                                         style={styles.activeSlotGradient}
                                     >
-                                        <Image
-                                            source={require('../assets/logo.png')}
-                                            style={styles.logoIcon}
-                                            resizeMode="contain"
-                                        />
-                                        <Text style={styles.slotLabelActive}>Plot {plot}</Text>
-                                        <Text style={styles.statusBadge}>
-                                            {isUsed ? 'IN USE' : 'AVAILABLE'}
-                                        </Text>
+                                        <View style={styles.slotContentCenter}>
+                                            {isUsed ? (
+                                                <View style={styles.lockBadgeIcon}>
+                                                    <Lock size={20} color="#FFFFFF" strokeWidth={2.5} />
+                                                </View>
+                                            ) : (
+                                                <Image
+                                                    source={require('../assets/logo.png')}
+                                                    style={styles.logoIcon}
+                                                    resizeMode="contain"
+                                                />
+                                            )}
+                                            <Text style={styles.slotLabelActive}>Plot {plot}</Text>
+                                            <Text style={styles.statusBadge}>
+                                                {isUsed ? 'IN USE' : 'AVAILABLE'}
+                                            </Text>
+                                        </View>
                                     </LinearGradient>
                                 )}
                             </TouchableOpacity>
@@ -92,6 +162,31 @@ export default function AddPropertyView({ onBack, onSelectPlot, usedPlots = [] }
                     })}
                 </View>
             </ScrollView>
+
+            {/* Modern Toast Notification */}
+            {toastVisible && (
+                <Animated.View
+                    style={[
+                        styles.toastContainer,
+                        {
+                            opacity: fadeAnim,
+                            transform: [{ translateY: slideAnim }]
+                        }
+                    ]}
+                >
+                    <LinearGradient
+                        colors={['#1E293B', '#334155']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={styles.toastGradient}
+                    >
+                        <View style={styles.toastIconBox}>
+                            <Info size={18} color="#FFFFFF" strokeWidth={2.5} />
+                        </View>
+                        <Text style={styles.toastText}>{toastMessage}</Text>
+                    </LinearGradient>
+                </Animated.View>
+            )}
         </SafeAreaView>
     );
 }
@@ -213,5 +308,57 @@ const styles = StyleSheet.create({
         fontFamily: 'Poppins_700Bold',
         marginTop: 4,
         letterSpacing: 0.5,
+        textAlign: 'center',
+    },
+    usedSlot: {
+        opacity: 0.8,
+    },
+    slotContentCenter: {
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    lockBadgeIcon: {
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        backgroundColor: 'rgba(255, 255, 255, 0.2)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: 4,
+    },
+    toastContainer: {
+        position: 'absolute',
+        bottom: Platform.OS === 'ios' ? 120 : 100,
+        left: 20,
+        right: 20,
+        zIndex: 1000,
+    },
+    toastGradient: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 14,
+        paddingHorizontal: 16,
+        borderRadius: 20,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.2,
+        shadowRadius: 15,
+        elevation: 10,
+    },
+    toastIconBox: {
+        width: 32,
+        height: 32,
+        borderRadius: 12,
+        backgroundColor: 'rgba(255, 255, 255, 0.15)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 12,
+    },
+    toastText: {
+        flex: 1,
+        color: '#FFFFFF',
+        fontSize: 13,
+        fontFamily: 'Poppins_600SemiBold',
+        lineHeight: 18,
     },
 });

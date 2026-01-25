@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, SafeAreaView, Platform, StatusBar, Modal, TextInput, KeyboardAvoidingView, ScrollView, Alert, ActivityIndicator } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, User, Edit2, X, LogOut, Trash2 } from 'lucide-react-native';
 
 interface ProfileData {
@@ -17,6 +18,7 @@ interface UserProfileViewProps {
 }
 
 export default function UserProfileView({ onBack, onUpdate, onLogout, onDeleteAccount, profileData }: UserProfileViewProps) {
+    const insets = useSafeAreaInsets();
     const [editVisible, setEditVisible] = useState(false);
     const [loading, setLoading] = useState(false);
     const [formData, setFormData] = useState<ProfileData>(profileData);
@@ -44,7 +46,7 @@ export default function UserProfileView({ onBack, onUpdate, onLogout, onDeleteAc
     return (
         <SafeAreaView style={styles.safeArea}>
             <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
-            <View style={styles.container}>
+            <View style={[styles.container, { paddingTop: insets.top }]}>
                 {/* Header */}
                 <View style={styles.header}>
                     <TouchableOpacity onPress={onBack} style={styles.backButton}>
@@ -161,7 +163,6 @@ const styles = StyleSheet.create({
     safeArea: {
         flex: 1,
         backgroundColor: '#FFFFFF',
-        paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
     },
     container: {
         flex: 1,
@@ -171,7 +172,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         paddingHorizontal: 20,
-        paddingTop: Platform.OS === 'ios' ? 35 : 65,
+        paddingTop: Platform.OS === 'ios' ? 20 : 30, // Base padding
         paddingBottom: 16,
     },
     backButton: {

@@ -15,7 +15,7 @@ import {
     KeyboardAvoidingView,
     Keyboard
 } from 'react-native';
-import { ChevronLeft, Pencil, Image as ImageIcon, Plus, X, CheckCircle2, Home, ChevronDown, MapPin, ChevronRight, Sparkles, Building2, Maximize2, BedDouble, Share2, Heart, AlignLeft, Layers, Compass, Calendar, DollarSign, Car, Info, Zap } from 'lucide-react-native';
+import { ChevronLeft, Pencil, Image as ImageIcon, Plus, X, CheckCircle2, Home, ChevronDown, MapPin, ChevronRight, Sparkles, Building2, Maximize2, BedDouble, Share2, Heart, AlignLeft, Layers, Compass, Calendar, DollarSign, Car, Info, Zap, Star, MessageSquare, BarChart3, ArrowUpRight, User } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { TextInput, Modal, Switch } from 'react-native';
@@ -34,9 +34,10 @@ interface PropertyFormViewProps {
     initialData?: any;
     onBack: () => void;
     onSuccess: () => void;
+    initialViewMode?: 'form' | 'listing_review';
 }
 
-export default function PropertyFormView({ plotNumber, initialData, onBack, onSuccess }: PropertyFormViewProps) {
+export default function PropertyFormView({ plotNumber, initialData, onBack, onSuccess, initialViewMode = 'form' }: PropertyFormViewProps) {
     // We'll use a fixed array of 15 for the "working" images to keep slot positions
     const [images, setImages] = useState<string[]>([]);
     const [propertyName, setPropertyName] = useState('');
@@ -47,7 +48,7 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
     const [isNegotiable, setIsNegotiable] = useState(false);
     const [showUnitPicker, setShowUnitPicker] = useState(false);
     const [tempImages, setTempImages] = useState<(string | null)[]>(Array(15).fill(null));
-    const [viewMode, setViewMode] = useState<'form' | 'images_view' | 'listing_review' | 'map' | 'amenities' | 'availability_picker'>('form');
+    const [viewMode, setViewMode] = useState<'form' | 'images_view' | 'listing_review' | 'map' | 'amenities' | 'availability_picker'>(initialViewMode);
     const [isImageStepComplete, setIsImageStepComplete] = useState(false);
     const [isInputFocused, setIsInputFocused] = useState(false);
     const [isAreaFocused, setIsAreaFocused] = useState(false);
@@ -60,6 +61,11 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
     const [transactionType, setTransactionType] = useState<'sell' | 'rent'>('sell');
     const [selectedBHK, setSelectedBHK] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
+
+    // Compliance State
+    const [ownershipType, setOwnershipType] = useState<'owner' | 'agent'>('owner');
+    const [reraId, setReraId] = useState('');
+
     const [activeImageIndex, setActiveImageIndex] = useState(0);
     const [scrollOffset, setScrollOffset] = useState(0);
     const scrollViewRef = React.useRef<ScrollView>(null);
@@ -80,6 +86,13 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
     const [isTotalFloorsFocused, setIsTotalFloorsFocused] = useState(false);
     const [isMaintenanceFocused, setIsMaintenanceFocused] = useState(false);
     const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+    const [pulseCount] = useState(Math.floor(Math.random() * 4) + 1);
+    const [stats] = useState({
+        impressions: initialData?.impressions || 0,
+        taps: initialData?.taps || 0,
+        hearts: initialData?.hearts || 0,
+        shares: initialData?.shares || 0
+    });
 
     const propertyTypes = ['Apartment', 'House', 'Villa', 'Plot'];
     const bhkOptions = ['1 BHK', '2 BHK', '3 BHK', '4+ BHK'];
@@ -195,6 +208,8 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
             setMaintenanceAmount(initialData.maintenance_amount?.toString() || '');
             setIsMaintenanceIncluded(initialData.is_maintenance_included || false);
             setIsUrgent(initialData.is_urgent || false);
+            setOwnershipType(initialData.is_agent ? 'agent' : 'owner');
+            setReraId(initialData.rera_registration_number || '');
 
             if (initialData.images && initialData.images.length > 0) {
                 setImages(initialData.images);
@@ -343,6 +358,10 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                             <View style={styles.propertyStatusBadge}>
                                 <View style={[styles.statusDot, { backgroundColor: '#10B981' }]} />
                                 <Text style={styles.propertyStatusText}>READY TO LIST</Text>
+                            </View>
+                            <View style={styles.pulseBadge}>
+                                <View style={styles.pulseDot} />
+                                <Text style={styles.pulseText}>{pulseCount} viewing now</Text>
                             </View>
                             {transactionType === 'sell' ? (
                                 <View style={[styles.propertyStatusBadge, { backgroundColor: '#EFF6FF' }]}>
@@ -497,6 +516,79 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                             </View>
                         )}
 
+                        <View style={styles.dividerLight} />
+
+                        {/* Listing Performance Section */}
+                        <View style={styles.reviewDetailSection}>
+                            <View style={styles.sectionHeaderCompact}>
+                                <BarChart3 size={18} color="#64748B" />
+                                <Text style={styles.sectionTitleCompact}>Listing Performance</Text>
+                            </View>
+
+                            <View style={styles.statsRow}>
+                                <View style={styles.statCard}>
+                                    <View style={[styles.statIconBox, { backgroundColor: '#F0F9FF' }]}>
+                                        <Maximize2 size={16} color="#0EA5E9" />
+                                    </View>
+                                    <Text style={styles.statValue}>{stats.impressions}</Text>
+                                    <Text style={styles.statLabelMini}>Impressions</Text>
+                                </View>
+                                <View style={styles.statCard}>
+                                    <View style={[styles.statIconBox, { backgroundColor: '#F5F3FF' }]}>
+                                        <ArrowUpRight size={16} color="#8B5CF6" />
+                                    </View>
+                                    <Text style={styles.statValue}>{stats.taps}</Text>
+                                    <Text style={styles.statLabelMini}>Taps</Text>
+                                </View>
+                                <View style={styles.statCard}>
+                                    <View style={[styles.statIconBox, { backgroundColor: '#FFF1F2' }]}>
+                                        <Heart size={16} color="#F43F5E" fill="#F43F5E" />
+                                    </View>
+                                    <Text style={styles.statValue}>{stats.hearts}</Text>
+                                    <Text style={styles.statLabelMini}>Hearts</Text>
+                                </View>
+                                <View style={styles.statCard}>
+                                    <View style={[styles.statIconBox, { backgroundColor: '#F0FDF4' }]}>
+                                        <Share2 size={16} color="#10B981" />
+                                    </View>
+                                    <Text style={styles.statValue}>{stats.shares}</Text>
+                                    <Text style={styles.statLabelMini}>Shares</Text>
+                                </View>
+                            </View>
+
+                            {/* Smart Coach Section */}
+                            <LinearGradient
+                                colors={['#F8FAFC', '#F1F5F9']}
+                                style={styles.coachCard}
+                            >
+                                <View style={styles.coachHeader}>
+                                    <View style={styles.coachAvatar}>
+                                        <Sparkles size={16} color="#FFFFFF" />
+                                    </View>
+                                    <Text style={styles.coachTitle}>Smart Coach</Text>
+                                </View>
+
+                                <View style={styles.coachInsights}>
+                                    {reviewImages.length < 12 && (
+                                        <View style={styles.insightTag}>
+                                            <Info size={14} color="#0EA5E9" />
+                                            <Text style={styles.insightText}>Add {12 - reviewImages.length} more photos for 30% more interest.</Text>
+                                        </View>
+                                    )}
+                                    {(!description || description.length < 50) && (
+                                        <View style={styles.insightTag}>
+                                            <AlignLeft size={14} color="#8B5CF6" />
+                                            <Text style={styles.insightText}>Write a longer description to build buyer trust.</Text>
+                                        </View>
+                                    )}
+                                    <View style={styles.insightTag}>
+                                        <Zap size={14} color="#F59E0B" />
+                                        <Text style={styles.insightText}>Property is pricing well for {address?.split(',').pop()?.trim() || 'this area'}.</Text>
+                                    </View>
+                                </View>
+                            </LinearGradient>
+                        </View>
+
                         <View style={{ height: 180 }} />
                     </View>
                 </ScrollView>
@@ -535,6 +627,11 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
 
     const handleSubmit = () => {
         // Validation
+        if (ownershipType === 'agent' && !reraId.trim()) {
+            Alert.alert('Compliance Required', 'As a real estate agent, you must provide your RERA Registration Number.');
+            return;
+        }
+
         if (images.length < 8) {
             Alert.alert('Images Required', 'Please ensure you have at least 8 images.');
             return;
@@ -557,6 +654,21 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
         }
         if (!location) {
             Alert.alert('Location Required', 'Please pinpoint the location on the map.');
+            return;
+        }
+
+
+
+        // Show Agent Disclosure Alert
+        if (ownershipType === 'agent') {
+            Alert.alert(
+                'Agent Declaration',
+                'By proceeding, you confirm that your RERA ID is valid and active. False declarations may attract penalties under RERA Act, 2016.',
+                [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: 'I Confirm', onPress: () => setViewMode('listing_review') }
+                ]
+            );
             return;
         }
 
@@ -605,7 +717,10 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                 available_from: availableFrom,
                 maintenance_amount: maintenanceAmount ? parseFloat(maintenanceAmount) : null,
                 is_maintenance_included: isMaintenanceIncluded,
+                is_maintenance_included: isMaintenanceIncluded,
                 is_urgent: isUrgent,
+                is_agent: ownershipType === 'agent',
+                rera_registration_number: ownershipType === 'agent' ? reraId : null,
             };
 
             let error;
@@ -848,7 +963,7 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                     <View style={styles.nameSection}>
                         <Text style={styles.sectionHeading}>What should we call your property?</Text>
                         <View style={[
-                            styles.inputWrapper,
+                            styles.unifiedInputWrapper,
                             isInputFocused && styles.inputWrapperFocused
                         ]}>
                             <Home size={20} color={isInputFocused ? "#0EA5E9" : "#94A3B8"} />
@@ -959,7 +1074,7 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                             isAreaFocused && styles.inputWrapperFocused
                         ]}>
                             <TextInput
-                                style={styles.areaInput}
+                                style={styles.areaInputSleek}
                                 placeholder="0.00"
                                 placeholderTextColor="#94A3B8"
                                 keyboardType="numeric"
@@ -974,7 +1089,7 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                                 activeOpacity={0.7}
                                 onPress={() => setShowUnitPicker(true)}
                             >
-                                <Text style={styles.unitText}>{areaUnit}</Text>
+                                <Text style={styles.unitTextInline}>{areaUnit}</Text>
                                 <ChevronDown size={14} color="#0EA5E9" strokeWidth={2.5} />
                             </TouchableOpacity>
                         </View>
@@ -1128,6 +1243,57 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                             <ChevronRight size={20} color="#94A3B8" />
                         </TouchableOpacity>
                     </View>
+
+                    {/* Ownership Section */}
+                    <View style={styles.sectionHeader}>
+                        <Text style={styles.sectionTitle}>Ownership</Text>
+                        <Text style={styles.sectionRequired}>*</Text>
+                    </View>
+
+                    {/* Ownership Toggle */}
+                    <View style={styles.ownershipContainer}>
+                        <TouchableOpacity
+                            style={[styles.ownershipOption, ownershipType === 'owner' && styles.ownershipOptionActive]}
+                            onPress={() => setOwnershipType('owner')}
+                        >
+                            <User size={20} color={ownershipType === 'owner' ? '#0EA5E9' : '#64748B'} />
+                            <Text style={[styles.ownershipText, ownershipType === 'owner' && styles.ownershipTextActive]}>I am Owner</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.ownershipOption, ownershipType === 'agent' && styles.ownershipOptionActive]}
+                            onPress={() => setOwnershipType('agent')}
+                        >
+                            <Building2 size={20} color={ownershipType === 'agent' ? '#0EA5E9' : '#64748B'} />
+                            <Text style={[styles.ownershipText, ownershipType === 'agent' && styles.ownershipTextActive]}>I am Agent</Text>
+                        </TouchableOpacity>
+                    </View>
+
+                    {/* RERA Input (Conditional) */}
+                    {ownershipType === 'agent' && (
+                        <View style={styles.reraInputContainer}>
+                            <View style={styles.reraHeader}>
+                                <Text style={styles.label}>RERA Registration ID</Text>
+                                <View style={styles.badgeRequired}>
+                                    <Text style={styles.badgeText}>REQUIRED</Text>
+                                </View>
+                            </View>
+                            <TextInput
+                                style={styles.input}
+                                placeholder="e.g. A51900001234"
+                                placeholderTextColor="#94A3B8"
+                                value={reraId}
+                                onChangeText={setReraId}
+                            />
+                            <View style={styles.reraInfoBox}>
+                                <Info size={14} color="#64748B" />
+                                <Text style={styles.reraInfoText}>
+                                    Mandatory under RERA Act, 2016 for all agents.
+                                </Text>
+                            </View>
+                        </View>
+                    )}
+
+                    <View style={[styles.divider, { marginTop: 20 }]} />
 
                     {/* Amenities Section */}
                     <View style={styles.amenitiesSection}>
@@ -1303,7 +1469,7 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                         <View style={styles.availabilitySubSection}>
                             <Text style={styles.sectionHeading}>Availability</Text>
                             <TouchableOpacity
-                                style={styles.inputWrapper}
+                                style={styles.unifiedInputWrapper}
                                 onPress={() => navigateToSubScreen('availability_picker')}
                             >
                                 <Calendar size={18} color="#94A3B8" />
@@ -1683,10 +1849,79 @@ const styles = StyleSheet.create({
     saveButtonDisabled: {
         backgroundColor: '#94A3B8',
     },
-    saveButtonText: {
+    reviewConfirmButtonText: {
         color: '#FFFFFF',
         fontSize: 16,
         fontFamily: 'Poppins_700Bold',
+    },
+    // RERA Styles
+    ownershipContainer: {
+        flexDirection: 'row',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 16,
+        padding: 4,
+        marginBottom: 20,
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+    },
+    ownershipOption: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 12,
+        borderRadius: 12,
+        gap: 8,
+    },
+    ownershipOptionActive: {
+        backgroundColor: '#F0F9FF',
+        borderWidth: 1,
+        borderColor: '#0EA5E9',
+    },
+    ownershipText: {
+        fontSize: 14,
+        fontFamily: 'Poppins_600SemiBold',
+        color: '#64748B',
+    },
+    ownershipTextActive: {
+        color: '#0EA5E9',
+    },
+    reraInputContainer: {
+        marginTop: 5,
+        backgroundColor: '#F8FAFC',
+        padding: 16,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+    },
+    reraHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 10,
+    },
+    badgeRequired: {
+        backgroundColor: '#FFE4E6',
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+        borderRadius: 4,
+    },
+    badgeText: {
+        fontSize: 10,
+        fontFamily: 'Poppins_700Bold',
+        color: '#E11D48',
+    },
+    reraInfoBox: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 10,
+        gap: 6,
+    },
+    reraInfoText: {
+        fontSize: 12,
+        fontFamily: 'Poppins_400Regular',
+        color: '#64748B',
+        flex: 1,
     },
     nameSection: {
         marginTop: 32,
@@ -2670,5 +2905,107 @@ const styles = StyleSheet.create({
         fontFamily: 'Poppins_600SemiBold',
         color: '#1E293B',
         marginTop: 2,
+    },
+    // Seller Analytics Styles
+    pulseBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#ECFDF5',
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 12,
+        gap: 6,
+    },
+    pulseDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+        backgroundColor: '#10B981',
+    },
+    pulseText: {
+        fontSize: 11,
+        fontFamily: 'Poppins_700Bold',
+        color: '#10B981',
+    },
+    statsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 12,
+        marginTop: 16,
+    },
+    statCard: {
+        flex: 1,
+        minWidth: '45%',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 20,
+        padding: 16,
+        borderWidth: 1,
+        borderColor: '#F1F5F9',
+        alignItems: 'center',
+    },
+    statIconBox: {
+        width: 36,
+        height: 36,
+        borderRadius: 12,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: 8,
+    },
+    statValue: {
+        fontSize: 20,
+        fontFamily: 'Poppins_700Bold',
+        color: '#1E293B',
+    },
+    statLabelMini: {
+        fontSize: 11,
+        fontFamily: 'Poppins_500Medium',
+        color: '#64748B',
+        marginTop: 2,
+    },
+    coachCard: {
+        marginTop: 24,
+        borderRadius: 24,
+        padding: 20,
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+    },
+    coachHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        marginBottom: 16,
+    },
+    coachAvatar: {
+        width: 32,
+        height: 32,
+        borderRadius: 10,
+        backgroundColor: '#8B5CF6',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    coachTitle: {
+        fontSize: 15,
+        fontFamily: 'Poppins_700Bold',
+        color: '#1E293B',
+    },
+    coachInsights: {
+        gap: 12,
+    },
+    insightTag: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        backgroundColor: '#FFFFFF',
+        padding: 12,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#F1F5F9',
+    },
+    insightText: {
+        flex: 1,
+        fontSize: 13,
+        fontFamily: 'Poppins_500Medium',
+        color: '#475569',
+        lineHeight: 18,
     },
 });

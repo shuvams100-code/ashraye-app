@@ -13,6 +13,7 @@ import {
     Platform,
     ScrollView,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -29,6 +30,7 @@ type SubView = 'login' | 'verify';
 
 export default function LoginView({ onLoginSuccess }: LoginViewProps) {
     const scaleValue = useRef(new Animated.Value(1)).current;
+    const insets = useSafeAreaInsets();
     const [view, setView] = useState<SubView>('login');
     const [loading, setLoading] = useState(false);
 
@@ -41,6 +43,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
     const [otp, setOtp] = useState('');
 
     const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+
 
     useEffect(() => {
         const heartbeat = Animated.loop(
@@ -62,6 +65,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
     }, [scaleValue]);
 
     const handleLogin = async () => {
+
         if (!email || !password) {
             Alert.alert('Error', 'Please enter both email and password.');
             return;
@@ -91,6 +95,7 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
     };
 
     const handleSignup = async () => {
+
         if (!email || !password) {
             Alert.alert('Error', 'Please enter both email and password.');
             return;
@@ -233,7 +238,10 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
             keyboardVerticalOffset={Platform.OS === 'ios' ? 60 : 20}
         >
             <ScrollView
-                contentContainerStyle={styles.scrollContainer}
+                contentContainerStyle={[
+                    styles.scrollContainer,
+                    { paddingTop: Math.max(insets.top, 20) + 10, paddingBottom: Math.max(insets.bottom, 20) + 20 }
+                ]}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
             >
@@ -311,13 +319,15 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                                 </TouchableOpacity>
                             </View>
 
+
+
                             <TouchableOpacity
                                 style={[styles.buttonWrapper, loading && styles.disabledButton]}
                                 onPress={authMode === 'login' ? handleLogin : handleSignup}
                                 disabled={loading}
                             >
                                 <LinearGradient
-                                    colors={['#0EA5E9', '#22D3EE']}
+                                    colors={['#E11D48', '#C026D3']}
                                     start={{ x: 0, y: 0 }}
                                     end={{ x: 1, y: 0 }}
                                     style={styles.primaryButton}
@@ -329,6 +339,8 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                                     )}
                                 </LinearGradient>
                             </TouchableOpacity>
+
+
                         </View>
 
                         {/* 4. Footer Switch */}
@@ -343,6 +355,12 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
                                 </Text>
                             )}
                         </View>
+
+                        {/* Passive Disclaimer - Moved Below Footer */}
+                        <View style={{ marginTop: 15, alignItems: 'center' }}>
+                            <Text style={styles.disclaimerText}>By continuing, you agree to our</Text>
+                            <Text style={[styles.linkTextInline, { color: '#0EA5E9', marginTop: 2 }]}>Terms and Privacy Policy</Text>
+                        </View>
                     </View>
                 </View>
             </ScrollView>
@@ -356,7 +374,10 @@ export default function LoginView({ onLoginSuccess }: LoginViewProps) {
             keyboardVerticalOffset={Platform.OS === 'ios' ? 60 : 20}
         >
             <ScrollView
-                contentContainerStyle={styles.scrollContainer}
+                contentContainerStyle={[
+                    styles.scrollContainer,
+                    { paddingTop: Math.max(insets.top, 20) + 10, paddingBottom: Math.max(insets.bottom, 20) + 20 }
+                ]}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
             >
@@ -440,12 +461,10 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         paddingHorizontal: 25,
         backgroundColor: '#F8FAFC',
-        paddingTop: 30, // Shifted up
-        paddingBottom: 70,
     },
     headerSection: {
         alignItems: 'center',
-        marginBottom: 35,
+        marginBottom: 20, // Reduced from 35
     },
     logo: {
         width: 120,
@@ -473,8 +492,8 @@ const styles = StyleSheet.create({
         width: '100%',
         backgroundColor: '#FFFFFF',
         borderRadius: 35,
-        padding: 25,
-        paddingTop: 35,
+        padding: 20, // Reduced from 25
+        paddingTop: 25, // Reduced from 35
         // Soft Blue Shadow
         shadowColor: '#0EA5E9',
         shadowOffset: { width: 0, height: 15 },
@@ -484,7 +503,7 @@ const styles = StyleSheet.create({
     },
     inputContainer: {
         width: '100%',
-        gap: 18,
+        gap: 12, // Reduced from 18
     },
     fieldContainer: {
         flexDirection: 'row',
@@ -538,7 +557,7 @@ const styles = StyleSheet.create({
     },
     footerInner: {
         width: '100%',
-        marginTop: 20, // Reduced top margin
+        marginTop: 15, // Reduced from 20
         alignItems: 'center',
     },
     footerText: {
@@ -549,7 +568,7 @@ const styles = StyleSheet.create({
     dividerContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginVertical: 20, // Reduced from 35
+        marginVertical: 15, // Reduced from 20
         width: '100%',
     },
     dividerLine: {
@@ -666,4 +685,17 @@ const styles = StyleSheet.create({
         fontWeight: '600',
         fontFamily: 'Poppins_600SemiBold',
     },
+
+    linkTextInline: {
+        color: '#0EA5E9',
+        fontWeight: '700',
+        fontFamily: 'Poppins_700Bold',
+    },
+    disclaimerText: {
+        textAlign: 'center',
+        marginTop: 15,
+        fontSize: 12,
+        color: '#94A3B8',
+        fontFamily: 'Poppins_400Regular',
+    }
 });

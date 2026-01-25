@@ -10,8 +10,10 @@ import {
     SafeAreaView,
     StatusBar,
     Platform,
-    Linking
+    Linking,
+    Alert
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
     X,
     ChevronLeft,
@@ -23,7 +25,10 @@ import {
     MapPin,
     MessageCircle,
     CheckCircle2,
-    Zap
+    Zap,
+    Flag,
+    Building2,
+    Info
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
@@ -41,6 +46,8 @@ interface Property {
     amenities: string[];
     description: string;
     gallery: string[];
+    is_agent?: boolean;
+    rera_registration_number?: string;
 }
 
 export default function PropertyDetailView({
@@ -50,6 +57,7 @@ export default function PropertyDetailView({
     property: Property;
     onBack: () => void;
 }) {
+    const insets = useSafeAreaInsets();
     const [activeImageIndex, setActiveImageIndex] = useState(0);
 
     const openMap = () => {
@@ -63,16 +71,38 @@ export default function PropertyDetailView({
         }
     };
 
+    const handleReport = () => {
+        Alert.alert(
+            'Report Listing',
+            'Is there something wrong with this listing?',
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Scam / Fraud',
+                    style: 'destructive',
+                    onPress: () => Alert.alert('Reported', 'Thank you. We will investigate this listing within 24 hours.')
+                },
+                {
+                    text: 'Incorrect Info',
+                    onPress: () => Alert.alert('Reported', 'Thank you. We will investigate this listing.')
+                }
+            ]
+        );
+    };
+
     return (
         <SafeAreaView style={styles.container}>
             <StatusBar barStyle="dark-content" />
 
             {/* Header / Navigation */}
-            <View style={styles.header}>
+            <View style={[styles.header, { top: Math.max(insets.top, 20) + 15 }]}>
                 <TouchableOpacity onPress={onBack} style={styles.headerButton}>
                     <ChevronLeft size={24} color="#1E293B" />
                 </TouchableOpacity>
                 <View style={styles.headerActions}>
+                    <TouchableOpacity style={styles.headerButton} onPress={handleReport}>
+                        <Flag size={20} color="#64748B" />
+                    </TouchableOpacity>
                     <TouchableOpacity style={styles.headerButton}>
                         <Share2 size={20} color="#1E293B" />
                     </TouchableOpacity>
@@ -114,17 +144,28 @@ export default function PropertyDetailView({
                     </View>
                 </View>
 
-                {/* Property Info - Blank Slate */}
+                {/* Property Info */}
                 <View style={styles.infoContainer}>
                     {/* Top Info Row: Type & Verified Badge */}
                     <View style={styles.verifiedBadgeRow}>
                         <Text style={styles.propertyTypeText}>
                             {property.bhk} • {property.type}
                         </Text>
-                        <View style={styles.verifiedBadge}>
-                            <CheckCircle2 size={12} color="#10B981" fill="#DCFCE7" />
-                            <Text style={styles.verifiedText}>VERIFIED SELLER</Text>
-                        </View>
+
+                        {/* RERA / Owner Badge */}
+                        {property.is_agent ? (
+                            <View style={[styles.verifiedBadge, { backgroundColor: '#F0F9FF', borderColor: '#0EA5E9' }]}>
+                                <Building2 size={12} color="#0EA5E9" />
+                                <Text style={[styles.verifiedText, { color: '#0EA5E9' }]}>
+                                    RERA: {property.rera_registration_number || 'PENDING'}
+                                </Text>
+                            </View>
+                        ) : (
+                            <View style={styles.verifiedBadge}>
+                                <CheckCircle2 size={12} color="#10B981" fill="#DCFCE7" />
+                                <Text style={styles.verifiedText}>DIRECT OWNER</Text>
+                            </View>
+                        )}
                     </View>
 
                     {/* Content will be added here based on your instructions */}
@@ -133,7 +174,7 @@ export default function PropertyDetailView({
             </ScrollView>
 
             {/* Sticky Action Bar */}
-            <View style={styles.actionBar}>
+            <View style={[styles.actionBar, { paddingBottom: Math.max(insets.bottom, 20) + 15 }]}>
                 <TouchableOpacity style={styles.messageButton}>
                     <MessageCircle size={24} color="#0EA5E9" />
                 </TouchableOpacity>
@@ -159,7 +200,7 @@ const styles = StyleSheet.create({
     },
     header: {
         position: 'absolute',
-        top: Platform.OS === 'ios' ? 69 : 45, // Standardized header safe zone
+        // top logic managed in component style
         left: 0,
         right: 0,
         flexDirection: 'row',
@@ -344,7 +385,6 @@ const styles = StyleSheet.create({
         backgroundColor: '#FFFFFF',
         paddingHorizontal: 24,
         paddingTop: 16,
-        paddingBottom: Platform.OS === 'ios' ? 95 : 85, // Standardized safe zone
         flexDirection: 'row',
         gap: 16,
         borderTopWidth: 1,

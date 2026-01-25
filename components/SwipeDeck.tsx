@@ -1,65 +1,16 @@
 import React, { useState, useRef } from 'react';
 import { StyleSheet, View, Text, Image, Dimensions, Animated, PanResponder, TouchableOpacity, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { User, Search, MessageCircle, X, Heart, Wallet } from 'lucide-react-native';
+import { supabase } from '../lib/supabase';
 
 
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SWIPE_THRESHOLD = SCREEN_WIDTH * 0.25;
 
-const DUMMY_PROPERTIES = [
-    {
-        id: 1,
-        title: 'Luxury 3BHK Apartment',
-        price: '₹2.5 Cr',
-        image: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80',
-        location: 'Banjara Hills, Hyderabad',
-        bhk: '3 BHK',
-        type: 'APARTMENT',
-        area: '1800 sqft',
-        amenities: ['Pool', 'Gym', 'Parking'],
-        description: 'A beautiful luxury apartment in the heart of the city.',
-        gallery: [
-            'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80',
-            'https://images.unsplash.com/photo-1493809842364-78817add7ffb?auto=format&fit=crop&w=800&q=80',
-            'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80'
-        ]
-    },
-    {
-        id: 2,
-        title: 'Modern Villa with Pool',
-        price: '₹5.8 Cr',
-        image: 'https://images.unsplash.com/photo-1613490493576-7fde63acd811?auto=format&fit=crop&w=800&q=80',
-        location: 'Jubilee Hills, Hyderabad',
-        bhk: '4 BHK',
-        type: 'VILLA',
-        area: '4500 sqft',
-        amenities: ['Pool', 'Garden', 'Security'],
-        description: 'Exquisite modern villa featuring a private infinity pool.',
-        gallery: [
-            'https://images.unsplash.com/photo-1613490493576-7fde63acd811?auto=format&fit=crop&w=800&q=80',
-            'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=800&q=80',
-            'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80'
-        ]
-    },
-    {
-        id: 3,
-        title: 'Cozy Studio Suite',
-        price: '₹85 Lakh',
-        image: 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80',
-        location: 'Gachibowli, Hyderabad',
-        bhk: 'Studio',
-        type: 'SUITE',
-        area: '550 sqft',
-        amenities: ['WiFi', 'Power Backup', 'Gym'],
-        description: 'Perfect for young professionals, this studio offers modern living.',
-        gallery: [
-            'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80',
-            'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80'
-        ]
-    }
-];
+const DUMMY_PROPERTIES: any[] = [];
 
 export default function SwipeDeck({
     onLogout,
@@ -76,9 +27,65 @@ export default function SwipeDeck({
     userPropertyType?: string,
     userName?: string
 }) {
+    const insets = useSafeAreaInsets();
     const [currentIndex, setCurrentIndex] = useState(0);
+    const [properties, setProperties] = useState<any[]>([]);
     const [activeTab, setActiveTab] = useState<'properties' | 'hives'>('properties');
     const position = useRef(new Animated.ValueXY()).current;
+
+    // Fetch Properties from Supabase
+    React.useEffect(() => {
+        const fetchProperties = async () => {
+            try {
+                const { data, error } = await supabase
+                    .from('properties')
+                    .select('*')
+                    .eq('status', 'active');
+
+                if (error) throw error;
+
+                // Transform data to match UI needs
+                const formatted = (data || []).map(p => ({
+                    id: p.id,
+                    title: p.property_name,
+                    price: `₹ ${p.price.toLocaleString('en-IN')}`,
+                    image: p.images?.[0] || 'https://via.placeholder.com/400',
+                    location: `${p.address}, ${p.city || 'Hyderabad'}`, // Mock city if needed
+                    bhk: p.bhk || '2 BHK',
+                    type: p.property_type?.toUpperCase() || 'APARTMENT',
+                    area: `${p.area_value} ${p.area_unit}`,
+                    amenities: p.amenities || ['Parking'],
+                    description: p.description || 'No description available.',
+                    gallery: p.images || []
+                }));
+
+                setProperties(formatted);
+            } catch (err) {
+                console.error('Error fetching properties:', err);
+            }
+        };
+
+        fetchProperties();
+    }, []);
+
+    // Track Impression for the FIRST card on load
+    React.useEffect(() => {
+        if (properties.length > 0 && properties[0].id) {
+            trackStat(properties[0].id, 'impression');
+        }
+    }, [properties]);
+
+    const trackStat = async (propertyId: string, type: 'impression' | 'tap' | 'heart' | 'share') => {
+        try {
+            await supabase.rpc('increment_property_stats', {
+                property_id: propertyId,
+                stat_type: type
+            });
+            console.log(`Tracked ${type} for ${propertyId}`);
+        } catch (err) {
+            console.error('Error tracking stat:', err);
+        }
+    };
 
     // Filter Configuration - Fixed list as per user request
     const mainFilters = ['Apartment', 'Villa', 'House', 'Plot', 'See More'];
@@ -147,8 +154,19 @@ export default function SwipeDeck({
                         useNativeDriver: false,
                     }).start(() => {
                         position.setValue({ x: 0, y: 0 });
-                        setCurrentIndex((prev) => (prev + 1) % DUMMY_PROPERTIES.length);
+                        setCurrentIndex((prev) => {
+                            const newIndex = (prev + 1) % properties.length;
+                            // Track impression for the NEXT card
+                            if (properties[newIndex]) {
+                                trackStat(properties[newIndex].id, 'impression');
+                            }
+                            return newIndex;
+                        });
                         console.log('Swiped', direction > 0 ? 'right' : 'left');
+                        if (direction > 0) {
+                            // Swiped Right -> Heart/Like
+                            trackStat(properties[currentIndex].id, 'heart');
+                        }
                     });
                 } else {
                     Animated.spring(position, {
@@ -161,7 +179,13 @@ export default function SwipeDeck({
     ).current;
 
     const renderCards = () => {
-        return DUMMY_PROPERTIES.map((item, index) => {
+        if (properties.length === 0) return (
+            <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', marginTop: 100 }}>
+                <Text>Loading Properties...</Text>
+            </View>
+        );
+
+        return properties.map((item, index) => {
             if (index < currentIndex) return null;
 
             if (index === currentIndex) {
@@ -184,7 +208,10 @@ export default function SwipeDeck({
                         <TouchableOpacity
                             activeOpacity={1}
                             style={{ flex: 1 }}
-                            onPress={() => onSelectProperty(item)}
+                            onPress={() => {
+                                trackStat(item.id, 'tap');
+                                onSelectProperty(item);
+                            }}
                         >
                             <Image source={{ uri: item.image }} style={styles.image} />
                             <View style={styles.cardInfo}>
@@ -226,7 +253,7 @@ export default function SwipeDeck({
     return (
         <View style={styles.container}>
             {/* Header */}
-            <View style={styles.header}>
+            <View style={[styles.header, { paddingTop: Math.max(insets.top, 20) + 15 }]}>
                 {/* Profile Button (Left) */}
                 <TouchableOpacity
                     style={styles.avatarContainer}
@@ -293,7 +320,7 @@ export default function SwipeDeck({
                     </View>
 
                     {/* Bottom Action Buttons */}
-                    <View style={styles.actionButtonsContainer}>
+                    <View style={[styles.actionButtonsContainer, { paddingBottom: Math.max(insets.bottom, 20) + 15 }]}>
                         {/* Pass Button */}
                         <TouchableOpacity
                             style={[styles.actionButton, styles.passButton]}
@@ -316,7 +343,23 @@ export default function SwipeDeck({
                         <TouchableOpacity
                             style={[styles.actionButton, styles.likeButton]}
                             activeOpacity={0.7}
-                            onPress={() => console.log('Like Pressed')}
+                            onPress={() => {
+                                console.log('Like Pressed');
+                                trackStat(properties[currentIndex].id, 'heart');
+                                // Trigger Swipe Animation for Like
+                                Animated.timing(position, {
+                                    toValue: { x: SCREEN_WIDTH * 1.5, y: 0 },
+                                    duration: 250,
+                                    useNativeDriver: false,
+                                }).start(() => {
+                                    position.setValue({ x: 0, y: 0 });
+                                    setCurrentIndex((prev) => {
+                                        const newIndex = (prev + 1) % properties.length;
+                                        if (properties[newIndex]) trackStat(properties[newIndex].id, 'impression');
+                                        return newIndex;
+                                    });
+                                });
+                            }}
                         >
                             <Heart size={28} color="#10B981" fill="#10B981" />
                         </TouchableOpacity>
@@ -342,7 +385,7 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         alignItems: 'center',
         paddingHorizontal: 20,
-        paddingTop: Platform.OS === 'ios' ? 75 : 85, // Standardized header safe zone
+        paddingTop: Platform.OS === 'ios' ? 35 : 45, // Base padding, dynamic logic applied in component
         paddingBottom: 10,
         zIndex: 100,
     },
@@ -521,7 +564,6 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         justifyContent: 'space-evenly',
         alignItems: 'center',
-        paddingBottom: Platform.OS === 'ios' ? 95 : 85, // Standardized safe zone
         paddingHorizontal: 20,
         backgroundColor: 'transparent',
     },

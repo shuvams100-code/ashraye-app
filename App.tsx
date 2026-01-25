@@ -9,6 +9,7 @@ import {
   Alert,
   TouchableOpacity,
 } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { supabase } from './lib/supabase';
 import LoginView from './components/LoginView';
 import ProfileView from './components/ProfileView';
@@ -347,13 +348,21 @@ export default function App() {
       case 'seller-home':
         return <SellerDashboard
           userName={tempProfile.fullName}
-          onAddProperty={() => setCurrentScreen('add-property')}
+          onAddProperty={() => {
+            setSelectedProperty(null);
+            setCurrentScreen('add-property');
+          }}
           onOpenProfile={() => setCurrentScreen('user-profile')}
           onLogout={async () => {
             await supabase.auth.signOut();
             setCurrentScreen('login');
           }}
           onListingDeleted={fetchUsedPlots}
+          onSelectProperty={(property) => {
+            setSelectedProperty(property);
+            setSelectedPlot(property.plot_number);
+            setCurrentScreen('property-form');
+          }}
         />;
       case 'add-property':
         return <AddPropertyView
@@ -369,7 +378,14 @@ export default function App() {
         return <PropertyFormView
           plotNumber={selectedPlot || 1}
           initialData={selectedProperty}
-          onBack={() => setCurrentScreen('add-property')}
+          initialViewMode={selectedProperty ? 'listing_review' : 'form'}
+          onBack={() => {
+            if (selectedProperty && currentScreen === 'property-form') {
+              setCurrentScreen('seller-home');
+            } else {
+              setCurrentScreen('add-property');
+            }
+          }}
           onSuccess={() => {
             fetchUsedPlots();
             setCurrentScreen('seller-home');
@@ -386,10 +402,12 @@ export default function App() {
   };
 
   return (
-    <View style={styles.container}>
-      <StatusBar barStyle="dark-content" />
-      {renderContent()}
-    </View>
+    <SafeAreaProvider>
+      <View style={styles.container}>
+        <StatusBar barStyle="dark-content" />
+        {renderContent()}
+      </View>
+    </SafeAreaProvider>
   );
 }
 

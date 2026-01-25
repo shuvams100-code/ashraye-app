@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, ScrollView, TextInput, ActivityIndicator, Alert, SafeAreaView, Platform, StatusBar } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { updateUserProfile } from '../lib/supabase';
 import Slider from '@react-native-community/slider';
 import {
@@ -23,6 +24,7 @@ type PropertyType = 'apartment' | 'villa' | 'independent' | 'plot';
 type BHK = '1' | '2' | '3' | '4+';
 
 export default function PreferencesView({ onComplete, onBack }: PreferencesViewProps) {
+    const insets = useSafeAreaInsets();
     const [step, setStep] = useState(1);
     const [loading, setLoading] = useState(false);
 
@@ -394,7 +396,7 @@ export default function PreferencesView({ onComplete, onBack }: PreferencesViewP
 
     return (
         <SafeAreaView style={styles.safeArea}>
-            <View style={styles.container}>
+            <View style={[styles.container, { paddingTop: insets.top }]}>
                 {/* Header */}
                 <View style={styles.header}>
                     <View style={styles.headerTopRow}>
@@ -417,7 +419,7 @@ export default function PreferencesView({ onComplete, onBack }: PreferencesViewP
                 </ScrollView>
 
                 {/* Footer - Full Width Button */}
-                <View style={styles.footer}>
+                <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 20) + 15 }]}>
                     <TouchableOpacity
                         style={[styles.nextButton, loading && styles.disabledButton]}
                         onPress={step === 5 ? handleFinish : nextStep}
@@ -448,14 +450,13 @@ const styles = StyleSheet.create({
     safeArea: {
         flex: 1,
         backgroundColor: '#F8FAFC',
-        paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
     },
     container: {
         flex: 1,
     },
     header: {
         paddingHorizontal: 24,
-        paddingTop: Platform.OS === 'ios' ? 35 : 45,
+        paddingTop: Platform.OS === 'ios' ? 20 : 30, // Base padding, insets added via view style if needed, or better:
         paddingBottom: 10,
     },
     headerTopRow: {
@@ -493,7 +494,6 @@ const styles = StyleSheet.create({
     footer: {
         backgroundColor: '#F8FAFC',
         // Standardized Safe Zone
-        paddingBottom: Platform.OS === 'ios' ? 95 : 85,
     },
     question: {
         fontSize: 28,

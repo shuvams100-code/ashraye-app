@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     StyleSheet,
     View,
@@ -9,7 +9,8 @@ import {
     Dimensions,
     Platform,
     TextInput,
-    KeyboardAvoidingView
+    KeyboardAvoidingView,
+    Keyboard
 } from 'react-native';
 import {
     ChevronLeft,
@@ -47,6 +48,24 @@ export default function AvailabilityPickerView({ onBack, onSave, initialValue }:
     const [selectedValue, setSelectedValue] = useState(initialValue);
     const [customDateText, setCustomDateText] = useState('');
     const [isCustomMode, setIsCustomMode] = useState(false);
+    const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+
+    // Keyboard Visibility Logic
+    useEffect(() => {
+        const showSubscription = Keyboard.addListener(
+            Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+            () => setIsKeyboardVisible(true)
+        );
+        const hideSubscription = Keyboard.addListener(
+            Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+            () => setIsKeyboardVisible(false)
+        );
+
+        return () => {
+            showSubscription.remove();
+            hideSubscription.remove();
+        };
+    }, []);
 
     const handleSelectOption = (value: string) => {
         setSelectedValue(value);
@@ -164,21 +183,23 @@ export default function AvailabilityPickerView({ onBack, onSave, initialValue }:
                         </TouchableOpacity>
                     </View>
                 </ScrollView>
-                <View style={styles.footer}>
-                    <TouchableOpacity
-                        style={styles.saveButtonContainer}
-                        onPress={() => onSave(selectedValue)}
-                    >
-                        <LinearGradient
-                            colors={['#8B5CF6', '#F43F5E']}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 0 }}
-                            style={styles.saveButton}
+                {!isKeyboardVisible && (
+                    <View style={styles.footer}>
+                        <TouchableOpacity
+                            style={styles.saveButtonContainer}
+                            onPress={() => onSave(selectedValue)}
                         >
-                            <Text style={styles.saveButtonText}>Confirm Availability</Text>
-                        </LinearGradient>
-                    </TouchableOpacity>
-                </View>
+                            <LinearGradient
+                                colors={['#8B5CF6', '#F43F5E']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 0 }}
+                                style={styles.saveButton}
+                            >
+                                <Text style={styles.saveButtonText}>Confirm Availability</Text>
+                            </LinearGradient>
+                        </TouchableOpacity>
+                    </View>
+                )}
             </KeyboardAvoidingView>
         </SafeAreaView>
     );
