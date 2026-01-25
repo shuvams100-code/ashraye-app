@@ -159,7 +159,7 @@ const styles = StyleSheet.create({
     },
     header: {
         position: 'absolute',
-        top: Platform.OS === 'ios' ? 44 : 20,
+        top: Platform.OS === 'ios' ? 69 : 45, // Standardized header safe zone
         left: 0,
         right: 0,
         flexDirection: 'row',
@@ -344,7 +344,7 @@ const styles = StyleSheet.create({
         backgroundColor: '#FFFFFF',
         paddingHorizontal: 24,
         paddingTop: 16,
-        paddingBottom: Platform.OS === 'ios' ? 44 : 24,
+        paddingBottom: Platform.OS === 'ios' ? 95 : 85, // Standardized safe zone
         flexDirection: 'row',
         gap: 16,
         borderTopWidth: 1,

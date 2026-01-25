@@ -11,6 +11,7 @@ import {
     Castle,
 } from 'lucide-react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 
 interface PreferencesViewProps {
     onComplete: () => void;
@@ -426,10 +427,15 @@ export default function PreferencesView({ onComplete, onBack }: PreferencesViewP
                         {loading ? (
                             <ActivityIndicator color="#FFF" />
                         ) : (
-                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+                            <LinearGradient
+                                colors={['#8B5CF6', '#F43F5E']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 0 }}
+                                style={styles.nextButtonGradient}
+                            >
                                 <Text style={styles.nextButtonText}>{step === 5 ? 'Show Homes' : 'Next'}</Text>
                                 <Ionicons name="arrow-forward" size={20} color="#FFF" />
-                            </View>
+                            </LinearGradient>
                         )}
                     </TouchableOpacity>
                 </View>
@@ -449,7 +455,7 @@ const styles = StyleSheet.create({
     },
     header: {
         paddingHorizontal: 24,
-        paddingTop: 20,
+        paddingTop: Platform.OS === 'ios' ? 35 : 45,
         paddingBottom: 10,
     },
     headerTopRow: {
@@ -486,8 +492,8 @@ const styles = StyleSheet.create({
     },
     footer: {
         backgroundColor: '#F8FAFC',
-        // Lift button above Android Navigation Bar
-        paddingBottom: Platform.OS === 'android' ? 48 : 0,
+        // Standardized Safe Zone
+        paddingBottom: Platform.OS === 'ios' ? 95 : 85,
     },
     question: {
         fontSize: 28,
@@ -604,14 +610,16 @@ const styles = StyleSheet.create({
     },
     nextButton: {
         width: '100%',
-        height: 64, // Standard height
-        backgroundColor: '#2563EB', // Brand Blue
-        justifyContent: 'center',
-        alignItems: 'center',
+        paddingHorizontal: 24,
+    },
+    nextButtonGradient: {
+        width: '100%',
+        height: 62,
+        borderRadius: 20,
         flexDirection: 'row',
-        // Sharp corners for end-to-end look
-        borderRadius: 0,
-        marginBottom: 0,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
     },
     disabledButton: {
         opacity: 0.7,

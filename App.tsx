@@ -53,6 +53,29 @@ export default function App() {
   const [isSaving, setIsSaving] = useState(false);
   const [selectedProperty, setSelectedProperty] = useState<any>(null);
   const [selectedPlot, setSelectedPlot] = useState<number | null>(null);
+  const [plotPropertyMap, setPlotPropertyMap] = useState<Record<number, any>>({});
+
+  const fetchUsedPlots = useCallback(async () => {
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData.user) return;
+
+      const { data, error } = await supabase
+        .from('properties')
+        .select('*')
+        .eq('seller_id', userData.user.id);
+
+      if (error) throw error;
+
+      const map: Record<number, any> = {};
+      data.forEach(p => {
+        map[p.plot_number] = p;
+      });
+      setPlotPropertyMap(map);
+    } catch (err) {
+      console.error('Error fetching used plots:', err);
+    }
+  }, []);
 
   const checkUserStatus = useCallback(async () => {
     setLoading(true);
@@ -119,7 +142,12 @@ export default function App() {
           if (profileData.preferences) {
             setUserPreferences(profileData.preferences);
           }
-          setCurrentScreen(profileData.role === 'seller' ? 'seller-home' : 'home');
+          if (profileData.role === 'seller') {
+            fetchUsedPlots();
+            setCurrentScreen('seller-home');
+          } else {
+            setCurrentScreen('home');
+          }
         }
       } else {
         console.log('Session check: No session');
@@ -325,20 +353,27 @@ export default function App() {
             await supabase.auth.signOut();
             setCurrentScreen('login');
           }}
+          onListingDeleted={fetchUsedPlots}
         />;
       case 'add-property':
         return <AddPropertyView
           onBack={() => setCurrentScreen('seller-home')}
           onSelectPlot={(plot) => {
             setSelectedPlot(plot);
+            setSelectedProperty(plotPropertyMap[plot] || null);
             setCurrentScreen('property-form');
           }}
-          usedPlots={[]} // Will be populated from listing data later
+          usedPlots={Object.keys(plotPropertyMap).map(Number)}
         />;
       case 'property-form':
         return <PropertyFormView
           plotNumber={selectedPlot || 1}
+          initialData={selectedProperty}
           onBack={() => setCurrentScreen('add-property')}
+          onSuccess={() => {
+            fetchUsedPlots();
+            setCurrentScreen('seller-home');
+          }}
         />;
       case 'property-detail':
         return <PropertyDetailView

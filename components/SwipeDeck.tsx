@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { StyleSheet, View, Text, Image, Dimensions, Animated, PanResponder, TouchableOpacity } from 'react-native';
+import { StyleSheet, View, Text, Image, Dimensions, Animated, PanResponder, TouchableOpacity, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { User, Search, MessageCircle, X, Heart, Wallet } from 'lucide-react-native';
 
@@ -342,7 +342,7 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         alignItems: 'center',
         paddingHorizontal: 20,
-        paddingTop: 60,
+        paddingTop: Platform.OS === 'ios' ? 75 : 85, // Standardized header safe zone
         paddingBottom: 10,
         zIndex: 100,
     },
@@ -521,7 +521,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         justifyContent: 'space-evenly',
         alignItems: 'center',
-        paddingBottom: 60, // Pushed up as requested
+        paddingBottom: Platform.OS === 'ios' ? 95 : 85, // Standardized safe zone
         paddingHorizontal: 20,
         backgroundColor: 'transparent',
     },
