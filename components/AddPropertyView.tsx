@@ -98,17 +98,14 @@ export default function AddPropertyView({ onBack, onSelectPlot, usedPlots = [] }
                 <View style={styles.slotsGrid}>
                     {plots.map((plot) => {
                         const isUsed = usedPlots.includes(plot);
-                        const isLocked = plot > 1 || isUsed;
+                        const isLocked = isUsed;
 
                         const handlePress = () => {
                             if (isUsed) {
                                 showToast('This plot is tied to an active listing. Delete it from dashboard to unlock.');
                                 return;
                             }
-                            if (plot > 1) {
-                                showToast('Additional slots will be unlocked in a future update. Stay tuned!');
-                                return;
-                            }
+
                             onSelectPlot(plot);
                         };
 
@@ -135,7 +132,7 @@ export default function AddPropertyView({ onBack, onSelectPlot, usedPlots = [] }
                                     </LinearGradient>
                                 ) : (
                                     <LinearGradient
-                                        colors={['#8B5CF6', '#F43F5E']}
+                                        colors={['#0EA5E9', '#2563EB']}
                                         style={styles.activeSlotGradient}
                                     >
                                         <View style={styles.slotContentCenter}>

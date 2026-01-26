@@ -10,7 +10,7 @@ import { supabase } from '../lib/supabase';
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SWIPE_THRESHOLD = SCREEN_WIDTH * 0.25;
 
-const DUMMY_PROPERTIES: any[] = [];
+
 
 export default function SwipeDeck({
     onLogout,
@@ -56,7 +56,8 @@ export default function SwipeDeck({
                     area: `${p.area_value} ${p.area_unit}`,
                     amenities: p.amenities || ['Parking'],
                     description: p.description || 'No description available.',
-                    gallery: p.images || []
+                    gallery: p.images || [],
+                    seller_id: p.seller_id
                 }));
 
                 setProperties(formatted);
@@ -81,8 +82,35 @@ export default function SwipeDeck({
                 property_id: propertyId,
                 stat_type: type
             });
+
+            // Log individual interaction for "Interested Buyers" list
+            const { data: { user } } = await supabase.auth.getUser();
+            if (user) {
+                const dbType = type === 'impression' ? 'view' : type;
+                await supabase.from('property_interactions').upsert({
+                    user_id: user.id,
+                    property_id: propertyId,
+                    interaction_type: dbType,
+                }, { onConflict: 'user_id,property_id,interaction_type' });
+
+                // NOTIFICATION TRIGGER: Ego Boost (Like)
+                if (type === 'heart') {
+                    const property = properties.find(p => p.id === propertyId);
+                    if (property && property.seller_id && property.seller_id !== user.id) {
+                        await supabase.from('notifications').insert({
+                            user_id: property.seller_id,
+                            type: 'like',
+                            title: 'New Interested Buyer! ❤️',
+                            message: `Someone just liked ${property.title}. Check to see if they're a match!`,
+                            data: { property_id: propertyId, buyer_id: user.id }
+                        });
+                    }
+                }
+            }
+
             console.log(`Tracked ${type} for ${propertyId}`);
         } catch (err) {
+            // Silent error for tracking is safer for UX
             console.error('Error tracking stat:', err);
         }
     };
@@ -261,7 +289,7 @@ export default function SwipeDeck({
                     onPress={onOpenProfile}
                 >
                     <LinearGradient
-                        colors={['#0EA5E9', '#8B5CF6', '#F43F5E']} // Premium Blue to Purple to Rose gradient (Story style)
+                        colors={['#0EA5E9', '#3B82F6', '#2563EB']} // Premium Blue gradient (Story style)
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 1 }}
                         style={styles.avatarGlow}

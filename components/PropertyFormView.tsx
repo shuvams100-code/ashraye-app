@@ -15,12 +15,14 @@ import {
     KeyboardAvoidingView,
     Keyboard
 } from 'react-native';
-import { ChevronLeft, Pencil, Image as ImageIcon, Plus, X, CheckCircle2, Home, ChevronDown, MapPin, ChevronRight, Sparkles, Building2, Maximize2, BedDouble, Share2, Heart, AlignLeft, Layers, Compass, Calendar, DollarSign, Car, Info, Zap, Star, MessageSquare, BarChart3, ArrowUpRight, User } from 'lucide-react-native';
+import { ChevronLeft, Pencil, Image as ImageIcon, Plus, X, CheckCircle2, Home, ChevronDown, MapPin, ChevronRight, Sparkles, Building2, Maximize2, BedDouble, Share2, Heart, AlignLeft, Layers, Compass, Calendar, DollarSign, Car, Info, Zap, Star, MessageSquare, BarChart3, ArrowUpRight, User, Clock, ArrowUpCircle } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { TextInput, Modal, Switch } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { supabase } from '../lib/supabase';
+import { geminiService } from '../services/gemini';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapPickerView from './MapPickerView';
 import AmenitiesPickerView from './AmenitiesPickerView';
 import AvailabilityPickerView from './AvailabilityPickerView';
@@ -38,6 +40,7 @@ interface PropertyFormViewProps {
 }
 
 export default function PropertyFormView({ plotNumber, initialData, onBack, onSuccess, initialViewMode = 'form' }: PropertyFormViewProps) {
+    const insets = useSafeAreaInsets();
     // We'll use a fixed array of 15 for the "working" images to keep slot positions
     const [images, setImages] = useState<string[]>([]);
     const [propertyName, setPropertyName] = useState('');
@@ -62,6 +65,12 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
     const [selectedBHK, setSelectedBHK] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
+    // AI State
+    const [isMagicWriting, setIsMagicWriting] = useState(false);
+    const [priceWarning, setPriceWarning] = useState<{ status: string, message: string } | null>(null);
+    const [isAnalyzingPrice, setIsAnalyzingPrice] = useState(false);
+    const [detectedTags, setDetectedTags] = useState<string[]>([]);
+
     // Compliance State
     const [ownershipType, setOwnershipType] = useState<'owner' | 'agent'>('owner');
     const [reraId, setReraId] = useState('');
@@ -85,6 +94,14 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
     const [isFloorFocused, setIsFloorFocused] = useState(false);
     const [isTotalFloorsFocused, setIsTotalFloorsFocused] = useState(false);
     const [isMaintenanceFocused, setIsMaintenanceFocused] = useState(false);
+
+    // New Valuation Factors
+    const [hasLift, setHasLift] = useState(false);
+    const [propertyAge, setPropertyAge] = useState('');
+    const [isAgeFocused, setIsAgeFocused] = useState(false);
+    const [totalStories, setTotalStories] = useState('');
+    const [isStoriesFocused, setIsStoriesFocused] = useState(false);
+
     const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
     const [pulseCount] = useState(Math.floor(Math.random() * 4) + 1);
     const [stats] = useState({
@@ -93,6 +110,10 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
         hearts: initialData?.hearts || 0,
         shares: initialData?.shares || 0
     });
+
+    // Tracks if the user has touched the form during this session
+    // Used to show/hide "Confirm & Go Live" button on the summary screen
+    const [isReviewingNewChanges, setIsReviewingNewChanges] = useState(false);
 
     const propertyTypes = ['Apartment', 'House', 'Villa', 'Plot'];
     const bhkOptions = ['1 BHK', '2 BHK', '3 BHK', '4+ BHK'];
@@ -119,6 +140,11 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
         if (!result.canceled) {
             const newUris = result.assets.map(asset => asset.uri);
 
+            // Trigger AI Analysis on the first image if we haven't detected tags yet
+            if (newUris.length > 0 && detectedTags.length === 0) {
+                analyzeImage(newUris[0]);
+            }
+
             setTempImages(prev => {
                 const next = [...prev];
                 let currentNewIndex = 0;
@@ -136,7 +162,24 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                 return next;
             });
 
+            // Navigate to the grid view to review/add more
             setViewMode('images_view');
+        }
+    };
+
+    const analyzeImage = async (uri: string) => {
+        try {
+            const base64 = await FileSystem.readAsStringAsync(uri, { encoding: 'base64' });
+            const analysis = await geminiService.analyzePropertyImage(base64);
+            if (analysis && analysis.features) {
+                // Auto-add detected tags to amenities or description
+                setDetectedTags(prev => [...new Set([...prev, ...analysis.features])]);
+                if (!description) {
+                    setDescription(`Features: ${analysis.features.join(', ')}`);
+                }
+            }
+        } catch (e) {
+            console.log("Vision analysis skipped");
         }
     };
 
@@ -210,6 +253,11 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
             setIsUrgent(initialData.is_urgent || false);
             setOwnershipType(initialData.is_agent ? 'agent' : 'owner');
             setReraId(initialData.rera_registration_number || '');
+
+            // New Valuation Factors
+            setHasLift(initialData.has_lift || false);
+            setPropertyAge(initialData.property_age?.toString() || '');
+            setTotalStories(initialData.total_stories?.toString() || '');
 
             if (initialData.images && initialData.images.length > 0) {
                 setImages(initialData.images);
@@ -302,17 +350,10 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                 {/* Floating Header */}
                 <View style={styles.reviewFloatingHeader}>
                     <TouchableOpacity
-                        onPress={() => setViewMode('form')}
+                        onPress={() => isReviewingNewChanges ? setViewMode('form') : onBack()}
                         style={styles.floatingHeaderButton}
                     >
                         <ChevronLeft size={24} color="#1E293B" />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                        onPress={() => setViewMode('form')}
-                        style={styles.floatingHeaderEdit}
-                    >
-                        <Pencil size={18} color="#1E293B" />
-                        <Text style={styles.floatingHeaderText}>Edit</Text>
                     </TouchableOpacity>
                 </View>
 
@@ -369,7 +410,7 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                                 </View>
                             ) : (
                                 <View style={[styles.propertyStatusBadge, { backgroundColor: '#F5F3FF' }]}>
-                                    <Text style={[styles.propertyStatusText, { color: '#8B5CF6' }]}>FOR RENT</Text>
+                                    <Text style={[styles.propertyStatusText, { color: '#0EA5E9' }]}>FOR RENT</Text>
                                 </View>
                             )}
                         </View>
@@ -401,8 +442,8 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                         <View style={styles.specsIconGrid}>
                             {['Apartment', 'House', 'Villa'].includes(propertyType || '') && (
                                 <View style={styles.specItem}>
-                                    <View style={[styles.specIconCircle, { backgroundColor: '#F5F3FF' }]}>
-                                        <BedDouble size={20} color="#8B5CF6" />
+                                    <View style={[styles.specIconCircle, { backgroundColor: '#F0F9FF' }]}>
+                                        <BedDouble size={20} color="#0EA5E9" />
                                     </View>
                                     <Text style={styles.specLabel}>{selectedBHK || '--'}</Text>
                                     <Text style={styles.specSubLabel}>BHK</Text>
@@ -416,8 +457,8 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                                 <Text style={styles.specSubLabel}>Type</Text>
                             </View>
                             <View style={styles.specItem}>
-                                <View style={[styles.specIconCircle, { backgroundColor: '#FDF2F8' }]}>
-                                    <Maximize2 size={20} color="#DB2777" />
+                                <View style={[styles.specIconCircle, { backgroundColor: '#F0F9FF' }]}>
+                                    <Maximize2 size={20} color="#0EA5E9" />
                                 </View>
                                 <Text style={styles.specLabel}>{areaValue}</Text>
                                 <Text style={styles.specSubLabel}>{areaUnit}</Text>
@@ -428,6 +469,27 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
 
                         {/* Additional Quick Details Grid */}
                         <View style={styles.quickDetailsGrid}>
+                            {propertyType && propertyType !== 'Plot' && propertyAge && (
+                                <View style={styles.quickDetailBox}>
+                                    <Clock size={16} color="#64748B" />
+                                    <Text style={styles.quickDetailLabel}>Property Age</Text>
+                                    <Text style={styles.quickDetailValue}>{propertyAge} Years</Text>
+                                </View>
+                            )}
+                            {propertyType === 'Apartment' && (
+                                <View style={styles.quickDetailBox}>
+                                    <ArrowUpCircle size={16} color="#64748B" />
+                                    <Text style={styles.quickDetailLabel}>Lift</Text>
+                                    <Text style={styles.quickDetailValue}>{hasLift ? 'Available' : 'No Lift'}</Text>
+                                </View>
+                            )}
+                            {(propertyType === 'House' || propertyType === 'Villa') && totalStories && (
+                                <View style={styles.quickDetailBox}>
+                                    <Layers size={16} color="#64748B" />
+                                    <Text style={styles.quickDetailLabel}>Storeys</Text>
+                                    <Text style={styles.quickDetailValue}>{totalStories} Storeys</Text>
+                                </View>
+                            )}
                             {furnishingStatus && (
                                 <View style={styles.quickDetailBox}>
                                     <Home size={16} color="#64748B" />
@@ -435,7 +497,7 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                                     <Text style={styles.quickDetailValue}>{furnishingStatus}</Text>
                                 </View>
                             )}
-                            {floorNumber && (
+                            {floorNumber && propertyType === 'Apartment' && (
                                 <View style={styles.quickDetailBox}>
                                     <Layers size={16} color="#64748B" />
                                     <Text style={styles.quickDetailLabel}>Floor</Text>
@@ -534,8 +596,8 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                                     <Text style={styles.statLabelMini}>Impressions</Text>
                                 </View>
                                 <View style={styles.statCard}>
-                                    <View style={[styles.statIconBox, { backgroundColor: '#F5F3FF' }]}>
-                                        <ArrowUpRight size={16} color="#8B5CF6" />
+                                    <View style={[styles.statIconBox, { backgroundColor: '#E0F2FE' }]}>
+                                        <ArrowUpRight size={16} color="#0EA5E9" />
                                     </View>
                                     <Text style={styles.statValue}>{stats.taps}</Text>
                                     <Text style={styles.statLabelMini}>Taps</Text>
@@ -577,7 +639,7 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                                     )}
                                     {(!description || description.length < 50) && (
                                         <View style={styles.insightTag}>
-                                            <AlignLeft size={14} color="#8B5CF6" />
+                                            <AlignLeft size={14} color="#0EA5E9" />
                                             <Text style={styles.insightText}>Write a longer description to build buyer trust.</Text>
                                         </View>
                                     )}
@@ -594,32 +656,44 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                 </ScrollView>
 
                 {/* Confirm Footer */}
-                <View style={[styles.reviewFooter, { paddingBottom: Platform.OS === 'ios' ? 45 : 35 }]}>
-                    <TouchableOpacity
-                        style={styles.reviewCancelButton}
-                        onPress={() => setViewMode('form')}
-                    >
-                        <Text style={styles.reviewCancelButtonText}>Cancel</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                        style={styles.reviewConfirmButtonWrapper}
-                        onPress={handleFinalSubmit}
-                        disabled={isSubmitting}
-                    >
-                        <LinearGradient
-                            colors={['#8B5CF6', '#F43F5E']}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 0 }}
-                            style={styles.reviewConfirmButton}
+                <View style={[styles.reviewFooter, { paddingBottom: Math.max(insets.bottom, 20) + 20 }]}>
+                    {!isReviewingNewChanges ? (
+                        <TouchableOpacity
+                            style={styles.reviewConfirmButtonWrapper}
+                            onPress={() => setViewMode('form')}
                         >
-                            {isSubmitting ? (
-                                <ActivityIndicator color="#FFFFFF" />
-                            ) : (
-                                <Text style={styles.reviewConfirmButtonText}>Confirm & Go Live</Text>
-                            )}
-                        </LinearGradient>
-                    </TouchableOpacity>
+                            <LinearGradient
+                                colors={['#0EA5E9', '#2563EB']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 0 }}
+                                style={styles.reviewConfirmButton}
+                            >
+                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                    <Pencil size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
+                                    <Text style={styles.reviewConfirmButtonText}>Edit Property Details</Text>
+                                </View>
+                            </LinearGradient>
+                        </TouchableOpacity>
+                    ) : (
+                        <TouchableOpacity
+                            style={[styles.reviewConfirmButtonWrapper, { flex: 1 }]}
+                            onPress={handleFinalSubmit}
+                            disabled={isSubmitting}
+                        >
+                            <LinearGradient
+                                colors={['#0EA5E9', '#2563EB']}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 0 }}
+                                style={styles.reviewConfirmButton}
+                            >
+                                {isSubmitting ? (
+                                    <ActivityIndicator color="#FFFFFF" />
+                                ) : (
+                                    <Text style={styles.reviewConfirmButtonText}>Confirm & Go Live</Text>
+                                )}
+                            </LinearGradient>
+                        </TouchableOpacity>
+                    )}
                 </View>
             </View >
         );
@@ -666,12 +740,13 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                 'By proceeding, you confirm that your RERA ID is valid and active. False declarations may attract penalties under RERA Act, 2016.',
                 [
                     { text: 'Cancel', style: 'cancel' },
-                    { text: 'I Confirm', onPress: () => setViewMode('listing_review') }
+                    { text: 'I Confirm', onPress: () => { setIsReviewingNewChanges(true); setViewMode('listing_review'); } }
                 ]
             );
             return;
         }
 
+        setIsReviewingNewChanges(true);
         setViewMode('listing_review');
     };
 
@@ -717,10 +792,12 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                 available_from: availableFrom,
                 maintenance_amount: maintenanceAmount ? parseFloat(maintenanceAmount) : null,
                 is_maintenance_included: isMaintenanceIncluded,
-                is_maintenance_included: isMaintenanceIncluded,
                 is_urgent: isUrgent,
                 is_agent: ownershipType === 'agent',
                 rera_registration_number: ownershipType === 'agent' ? reraId : null,
+                has_lift: hasLift,
+                property_age: propertyAge ? parseInt(propertyAge) : 0,
+                total_stories: totalStories ? parseInt(totalStories) : 1
             };
 
             let error;
@@ -846,7 +923,7 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                             </View>
                         ) : (
                             <LinearGradient
-                                colors={['#8B5CF6', '#F43F5E']}
+                                colors={['#0EA5E9', '#2563EB']}
                                 start={{ x: 0, y: 0 }}
                                 end={{ x: 1, y: 0 }}
                                 style={styles.saveButton}
@@ -875,9 +952,6 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                 </TouchableOpacity>
                 <View style={styles.headerTitleContainer}>
                     <Text style={styles.headerTitle}>Plot {plotNumber}</Text>
-                    <TouchableOpacity style={styles.headerEditButton}>
-                        <Pencil size={18} color="#0EA5E9" strokeWidth={2.5} />
-                    </TouchableOpacity>
                 </View>
                 <View style={{ width: 44 }} />
             </View>
@@ -953,7 +1027,7 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                                         <Text style={styles.successTitle}>Images Uploaded</Text>
                                         <CheckCircle2 size={20} color="#10B981" />
                                     </View>
-                                    <Text style={styles.successSubtitle}>Tap to manage your 15 plots</Text>
+                                    <Text style={styles.successSubtitle}>Tap to manage your {images.length} photos</Text>
                                 </View>
                             </View>
                         )}
@@ -1017,7 +1091,7 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                                     >
                                         {isSelected ? (
                                             <LinearGradient
-                                                colors={['#8B5CF6', '#F43F5E']}
+                                                colors={['#0EA5E9', '#2563EB']}
                                                 start={{ x: 0, y: 0 }}
                                                 end={{ x: 1, y: 0 }}
                                                 style={styles.chipGradient}
@@ -1049,7 +1123,7 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                                         >
                                             {isSelected ? (
                                                 <LinearGradient
-                                                    colors={['#8B5CF6', '#F43F5E']}
+                                                    colors={['#0EA5E9', '#2563EB']}
                                                     start={{ x: 0, y: 0 }}
                                                     end={{ x: 1, y: 0 }}
                                                     style={styles.chipGradient}
@@ -1149,9 +1223,70 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                                 value={priceValue}
                                 onChangeText={setPriceValue}
                                 onFocus={() => setIsPriceFocused(true)}
-                                onBlur={() => setIsPriceFocused(false)}
+                                onBlur={() => {
+                                    setIsPriceFocused(false);
+                                    if (priceValue) {
+                                        // User requested comprehensive validation to avoid wasted calls
+                                        // We now require Type, Area, and Location to be present
+                                        if (address && propertyType && areaValue) {
+                                            setIsAnalyzingPrice(true);
+
+                                            // Construct full details object
+                                            const details = {
+                                                type: propertyType,
+                                                bhk: selectedBHK || 'Proeprty',
+                                                area: `${areaValue} ${areaUnit}`,
+                                                price: parseFloat(priceValue),
+                                                location: address,
+                                                amenities: selectedAmenities,
+                                                furnishing: furnishingStatus || 'Not specified',
+                                                floor: floorNumber ? `${floorNumber} of ${totalFloors}` : 'Not specified',
+                                                facing: facing || 'Not specified',
+                                                parking: parking || 'Not specified',
+                                                transactionType: transactionType
+                                            };
+
+                                            geminiService.validateListingPrice(details)
+                                                .then(res => {
+                                                    if (res) setPriceWarning(res);
+                                                })
+                                                .finally(() => setIsAnalyzingPrice(false));
+                                        } else if (!address) {
+                                            Alert.alert("AI Price Check Paused", "Please select a location on the map to get AI pricing advice.");
+                                        } else {
+                                            // Silently skip if type/area are missing, or arguably prompt them?
+                                            // User said "waste a lot of calls", so skipping without data is better.
+                                            // But let's give a subtle hint if they want the advice.
+                                            console.log("Skipping AI price check: Validation requires Type and Area.");
+                                        }
+                                    }
+                                }}
                             />
                         </View>
+
+                        {/* AI Price Warning */}
+                        {isAnalyzingPrice && (
+                            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+                                <ActivityIndicator size="small" color="#0EA5E9" />
+                                <Text style={{ marginLeft: 8, color: '#64748B', fontSize: 12 }}>AI is checking market value...</Text>
+                            </View>
+                        )}
+                        {priceWarning && (
+                            <View style={{
+                                backgroundColor: priceWarning.status === 'High' ? '#FEF2F2' : (priceWarning.status === 'Low' ? '#FFFBEB' : '#F0FDF4'),
+                                padding: 12, borderRadius: 12, marginTop: 12, borderWidth: 1,
+                                borderColor: priceWarning.status === 'High' ? '#FECACA' : (priceWarning.status === 'Low' ? '#FDE68A' : '#BBF7D0'),
+                                flexDirection: 'row', gap: 10
+                            }}>
+                                <Info size={20} color={priceWarning.status === 'High' ? '#EF4444' : (priceWarning.status === 'Low' ? '#F59E0B' : '#10B981')} />
+                                <View style={{ flex: 1 }}>
+                                    <Text style={{ fontWeight: '700', color: priceWarning.status === 'High' ? '#B91C1C' : (priceWarning.status === 'Low' ? '#B45309' : '#15803D'), marginBottom: 2 }}>
+                                        Price seems {priceWarning.status}
+                                    </Text>
+                                    <Text style={{ fontSize: 12, color: '#334155' }}>{priceWarning.message}</Text>
+                                </View>
+                            </View>
+                        )}
 
                         {priceValue.length > 3 && (
                             <Text style={styles.priceHelperText}>
@@ -1244,87 +1379,72 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                         </TouchableOpacity>
                     </View>
 
-                    {/* Ownership Section */}
-                    <View style={styles.sectionHeader}>
-                        <Text style={styles.sectionTitle}>Ownership</Text>
-                        <Text style={styles.sectionRequired}>*</Text>
-                    </View>
 
-                    {/* Ownership Toggle */}
-                    <View style={styles.ownershipContainer}>
-                        <TouchableOpacity
-                            style={[styles.ownershipOption, ownershipType === 'owner' && styles.ownershipOptionActive]}
-                            onPress={() => setOwnershipType('owner')}
-                        >
-                            <User size={20} color={ownershipType === 'owner' ? '#0EA5E9' : '#64748B'} />
-                            <Text style={[styles.ownershipText, ownershipType === 'owner' && styles.ownershipTextActive]}>I am Owner</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                            style={[styles.ownershipOption, ownershipType === 'agent' && styles.ownershipOptionActive]}
-                            onPress={() => setOwnershipType('agent')}
-                        >
-                            <Building2 size={20} color={ownershipType === 'agent' ? '#0EA5E9' : '#64748B'} />
-                            <Text style={[styles.ownershipText, ownershipType === 'agent' && styles.ownershipTextActive]}>I am Agent</Text>
-                        </TouchableOpacity>
-                    </View>
 
-                    {/* RERA Input (Conditional) */}
-                    {ownershipType === 'agent' && (
-                        <View style={styles.reraInputContainer}>
-                            <View style={styles.reraHeader}>
-                                <Text style={styles.label}>RERA Registration ID</Text>
-                                <View style={styles.badgeRequired}>
-                                    <Text style={styles.badgeText}>REQUIRED</Text>
+                    {/* Amenities Section - Hide for Plot */}
+                    {propertyType && propertyType !== 'Plot' && (
+                        <View style={styles.amenitiesSection}>
+                            <Text style={styles.sectionHeading}>Property Amenities</Text>
+                            <TouchableOpacity
+                                style={styles.amenitiesCard}
+                                activeOpacity={0.8}
+                                onPress={() => setViewMode('amenities')}
+                            >
+                                <View style={styles.amenitiesIconCircle}>
+                                    <Sparkles size={24} color="#8B5CF6" />
                                 </View>
-                            </View>
-                            <TextInput
-                                style={styles.input}
-                                placeholder="e.g. A51900001234"
-                                placeholderTextColor="#94A3B8"
-                                value={reraId}
-                                onChangeText={setReraId}
-                            />
-                            <View style={styles.reraInfoBox}>
-                                <Info size={14} color="#64748B" />
-                                <Text style={styles.reraInfoText}>
-                                    Mandatory under RERA Act, 2016 for all agents.
-                                </Text>
-                            </View>
+                                <View style={styles.amenitiesTextGroup}>
+                                    <Text style={styles.amenitiesMainText}>
+                                        {selectedAmenities.length > 0
+                                            ? `${selectedAmenities.length} Amenities Selected`
+                                            : 'Add Property Features'}
+                                    </Text>
+                                    <Text style={styles.amenitiesSubText}>
+                                        {selectedAmenities.length > 0
+                                            ? 'Tap to manage features'
+                                            : 'Tap to add gym, pool, security, etc.'}
+                                    </Text>
+                                </View>
+                                <ChevronRight size={20} color="#94A3B8" />
+                            </TouchableOpacity>
                         </View>
                     )}
 
-                    <View style={[styles.divider, { marginTop: 20 }]} />
-
-                    {/* Amenities Section */}
-                    <View style={styles.amenitiesSection}>
-                        <Text style={styles.sectionHeading}>Property Amenities</Text>
-                        <TouchableOpacity
-                            style={styles.amenitiesCard}
-                            activeOpacity={0.8}
-                            onPress={() => setViewMode('amenities')}
-                        >
-                            <View style={styles.amenitiesIconCircle}>
-                                <Sparkles size={24} color="#8B5CF6" />
-                            </View>
-                            <View style={styles.amenitiesTextGroup}>
-                                <Text style={styles.amenitiesMainText}>
-                                    {selectedAmenities.length > 0
-                                        ? `${selectedAmenities.length} Amenities Selected`
-                                        : 'Add Property Features'}
-                                </Text>
-                                <Text style={styles.amenitiesSubText}>
-                                    {selectedAmenities.length > 0
-                                        ? 'Tap to manage features'
-                                        : 'Tap to add gym, pool, security, etc.'}
-                                </Text>
-                            </View>
-                            <ChevronRight size={20} color="#94A3B8" />
-                        </TouchableOpacity>
-                    </View>
-
-                    {/* Detailed Description */}
+                    {/* Description Section - Show for all */}
                     <View style={styles.descriptionSection}>
-                        <Text style={styles.sectionHeading}>Tell buyers more about your property</Text>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                            <Text style={[styles.sectionHeading, { marginBottom: 0 }]}>Description</Text>
+                            <TouchableOpacity
+                                style={{
+                                    flexDirection: 'row', alignItems: 'center', gap: 6,
+                                    backgroundColor: '#EFF6FF', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20,
+                                    borderWidth: 1, borderColor: '#BFDBFE'
+                                }}
+                                onPress={async () => {
+                                    if (!propertyName || !priceValue || !address) {
+                                        Alert.alert("More Info Needed", "Please fill in Name, Price and Address first.");
+                                        return;
+                                    }
+                                    setIsMagicWriting(true);
+                                    const desc = await geminiService.generateListingDescription({
+                                        type: propertyType,
+                                        bhk: selectedBHK,
+                                        area: `${areaValue} ${areaUnit}`,
+                                        location: address,
+                                        amenities: selectedAmenities,
+                                        propertyAge,
+                                        hasLift
+                                    });
+                                    if (desc) setDescription(desc);
+                                    setIsMagicWriting(false);
+                                }}
+                            >
+                                {isMagicWriting ? <ActivityIndicator size="small" color="#2563EB" /> : <Sparkles size={14} color="#2563EB" />}
+                                <Text style={{ fontSize: 12, fontWeight: '600', color: '#2563EB' }}>
+                                    {isMagicWriting ? 'Writing...' : 'AI Magic Write'}
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
                         <View style={[
                             styles.textAreaWrapper,
                             isDescriptionFocused && styles.inputWrapperFocused
@@ -1346,40 +1466,66 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                         </View>
                     </View>
 
-                    {/* Furnishing Status */}
-                    <View style={styles.furnishingSection}>
-                        <Text style={styles.sectionHeading}>How is the property furnished?</Text>
-                        <View style={styles.chipContainer}>
-                            {furnishingOptions.map((option) => {
-                                const isSelected = furnishingStatus === option;
-                                return (
-                                    <TouchableOpacity
-                                        key={option}
-                                        style={[styles.smallChip, isSelected && styles.chipSelected]}
-                                        onPress={() => setFurnishingStatus(isSelected ? null : option)}
-                                    >
-                                        {isSelected ? (
-                                            <LinearGradient
-                                                colors={['#8B5CF6', '#F43F5E']}
-                                                start={{ x: 0, y: 0 }}
-                                                end={{ x: 1, y: 0 }}
-                                                style={styles.chipGradient}
-                                            >
-                                                <Text style={styles.chipTextSelected}>{option}</Text>
-                                            </LinearGradient>
-                                        ) : (
-                                            <Text style={styles.chipText}>{option}</Text>
-                                        )}
-                                    </TouchableOpacity>
-                                );
-                            })}
+                    {/* Property Age Section - Only for Buildings */}
+                    {propertyType && propertyType !== 'Plot' && (
+                        <View style={styles.ageSection}>
+                            <Text style={styles.sectionHeading}>How old is this building?</Text>
+                            <View style={[
+                                styles.unifiedInputWrapper,
+                                isAgeFocused && styles.inputWrapperFocused
+                            ]}>
+                                <Calendar size={20} color={isAgeFocused ? "#0EA5E9" : "#94A3B8"} />
+                                <TextInput
+                                    style={styles.textInput}
+                                    placeholder="Enter age in years (e.g. 5, 25)"
+                                    placeholderTextColor="#94A3B8"
+                                    keyboardType="numeric"
+                                    value={propertyAge}
+                                    onChangeText={setPropertyAge}
+                                    onFocus={() => setIsAgeFocused(true)}
+                                    onBlur={() => setIsAgeFocused(false)}
+                                />
+                                <Text style={styles.pmpRow}>Years Old</Text>
+                            </View>
                         </View>
-                    </View>
+                    )}
 
-                    {/* Floor Details */}
-                    {propertyType && ['Apartment', 'House', 'Villa'].includes(propertyType) && (
+                    {/* Furnishing Status - Hide for Plot */}
+                    {propertyType && propertyType !== 'Plot' && (
+                        <View style={styles.furnishingSection}>
+                            <Text style={styles.sectionHeading}>How is the property furnished?</Text>
+                            <View style={styles.chipContainer}>
+                                {furnishingOptions.map((option) => {
+                                    const isSelected = furnishingStatus === option;
+                                    return (
+                                        <TouchableOpacity
+                                            key={option}
+                                            style={[styles.smallChip, isSelected && styles.chipSelected]}
+                                            onPress={() => setFurnishingStatus(isSelected ? null : option)}
+                                        >
+                                            {isSelected ? (
+                                                <LinearGradient
+                                                    colors={['#0EA5E9', '#2563EB']}
+                                                    start={{ x: 0, y: 0 }}
+                                                    end={{ x: 1, y: 0 }}
+                                                    style={styles.chipGradient}
+                                                >
+                                                    <Text style={styles.chipTextSelected}>{option}</Text>
+                                                </LinearGradient>
+                                            ) : (
+                                                <Text style={styles.chipText}>{option}</Text>
+                                            )}
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </View>
+                        </View>
+                    )}
+
+                    {/* Floor & Lift Details - Specific Logic */}
+                    {propertyType === 'Apartment' && (
                         <View style={styles.floorSection}>
-                            <Text style={styles.sectionHeading}>Floor Details</Text>
+                            <Text style={styles.sectionHeading}>Floor & Lift Details</Text>
                             <View style={styles.dualInputRow}>
                                 <View style={[styles.dualInputWrapper, isFloorFocused && styles.inputWrapperFocused]}>
                                     <Layers size={18} color={isFloorFocused ? "#0EA5E9" : "#94A3B8"} />
@@ -1408,50 +1554,56 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                                     />
                                 </View>
                             </View>
+
+                            {/* Lift Toggle - Only for Apartments */}
+                            <View style={[styles.negotiableToggle, hasLift && styles.negotiableToggleActive, { marginTop: 12 }]}>
+                                <Text style={[styles.negotiableText, hasLift && styles.negotiableTextActive]}>
+                                    Is there a functional Lift?
+                                </Text>
+                                <Switch
+                                    trackColor={{ false: '#E2E8F0', true: '#BBF7D0' }}
+                                    thumbColor={hasLift ? '#10B981' : '#F1F5F9'}
+                                    onValueChange={setHasLift}
+                                    value={hasLift}
+                                />
+                            </View>
                         </View>
                     )}
 
-                    {/* Facing (Vastu) */}
-                    <View style={styles.facingSection}>
-                        <Text style={styles.sectionHeading}>Which direction does it face?</Text>
-                        <View style={styles.chipContainerWrap}>
-                            {facingOptions.map((option) => (
-                                <TouchableOpacity
-                                    key={option}
-                                    style={[styles.categoryChip, facing === option && styles.chipSelected]}
-                                    onPress={() => setFacing(facing === option ? null : option)}
-                                >
-                                    {facing === option ? (
-                                        <LinearGradient
-                                            colors={['#8B5CF6', '#F43F5E']}
-                                            start={{ x: 0, y: 0 }}
-                                            end={{ x: 1, y: 0 }}
-                                            style={styles.chipGradientSmall}
-                                        >
-                                            <Text style={styles.chipTextSelectedSmall}>{option}</Text>
-                                        </LinearGradient>
-                                    ) : (
-                                        <Text style={styles.chipTextSmall}>{option}</Text>
-                                    )}
-                                </TouchableOpacity>
-                            ))}
+                    {/* Storeys - Only for Houses/Villas */}
+                    {(propertyType === 'House' || propertyType === 'Villa') && (
+                        <View style={styles.storiesSection}>
+                            <Text style={styles.sectionHeading}>House Statistics</Text>
+                            <View style={[styles.unifiedInputWrapper, isStoriesFocused && styles.inputWrapperFocused]}>
+                                <Layers size={18} color={isStoriesFocused ? "#0EA5E9" : "#94A3B8"} />
+                                <TextInput
+                                    style={styles.textInput}
+                                    placeholder="Number of Storeys (e.g. 2, 3)"
+                                    placeholderTextColor="#94A3B8"
+                                    keyboardType="numeric"
+                                    value={totalStories}
+                                    onChangeText={setTotalStories}
+                                    onFocus={() => setIsStoriesFocused(true)}
+                                    onBlur={() => setIsStoriesFocused(false)}
+                                />
+                            </View>
                         </View>
-                    </View>
+                    )}
 
-                    {/* Parking & Availability - Stacked for Mobile */}
-                    <View style={styles.stackedSection}>
-                        <View style={styles.parkingSubSection}>
-                            <Text style={styles.sectionHeading}>Parking</Text>
+                    {/* Facing - Hide for Plot */}
+                    {propertyType && propertyType !== 'Plot' && (
+                        <View style={styles.facingSection}>
+                            <Text style={styles.sectionHeading}>Which direction does it face?</Text>
                             <View style={styles.chipContainerWrap}>
-                                {parkingOptions.map((option) => (
+                                {facingOptions.map((option) => (
                                     <TouchableOpacity
                                         key={option}
-                                        style={[styles.smallChip, parking === option && styles.chipSelected]}
-                                        onPress={() => setParking(parking === option ? null : option)}
+                                        style={[styles.categoryChip, facing === option && styles.chipSelected]}
+                                        onPress={() => setFacing(facing === option ? null : option)}
                                     >
-                                        {parking === option ? (
+                                        {facing === option ? (
                                             <LinearGradient
-                                                colors={['#8B5CF6', '#F43F5E']}
+                                                colors={['#0EA5E9', '#2563EB']}
                                                 start={{ x: 0, y: 0 }}
                                                 end={{ x: 1, y: 0 }}
                                                 style={styles.chipGradientSmall}
@@ -1465,6 +1617,37 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                                 ))}
                             </View>
                         </View>
+                    )}
+
+                    {/* Parking & Availability */}
+                    <View style={styles.stackedSection}>
+                        {propertyType && propertyType !== 'Plot' && (
+                            <View style={styles.parkingSubSection}>
+                                <Text style={styles.sectionHeading}>Parking</Text>
+                                <View style={styles.chipContainerWrap}>
+                                    {parkingOptions.map((option) => (
+                                        <TouchableOpacity
+                                            key={option}
+                                            style={[styles.smallChip, parking === option && styles.chipSelected]}
+                                            onPress={() => setParking(parking === option ? null : option)}
+                                        >
+                                            {parking === option ? (
+                                                <LinearGradient
+                                                    colors={['#0EA5E9', '#2563EB']}
+                                                    start={{ x: 0, y: 0 }}
+                                                    end={{ x: 1, y: 0 }}
+                                                    style={styles.chipGradientSmall}
+                                                >
+                                                    <Text style={styles.chipTextSelectedSmall}>{option}</Text>
+                                                </LinearGradient>
+                                            ) : (
+                                                <Text style={styles.chipTextSmall}>{option}</Text>
+                                            )}
+                                        </TouchableOpacity>
+                                    ))}
+                                </View>
+                            </View>
+                        )}
 
                         <View style={styles.availabilitySubSection}>
                             <Text style={styles.sectionHeading}>Availability</Text>
@@ -1481,39 +1664,88 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                         </View>
                     </View>
 
-                    {/* Maintenance Section */}
-                    <View style={styles.maintenanceSection}>
-                        <Text style={styles.sectionHeading}>Maintenance Charges</Text>
-                        <View style={[styles.maintenanceMainRow, isMaintenanceIncluded && styles.maintenanceIncludedActive]}>
-                            <Text style={[styles.maintenanceIncludedText, isMaintenanceIncluded && styles.maintenanceIncludedTextActive]}>Included in Price</Text>
-                            <Switch
-                                trackColor={{ false: '#E2E8F0', true: '#BBF7D0' }}
-                                thumbColor={isMaintenanceIncluded ? '#10B981' : '#F1F5F9'}
-                                onValueChange={setIsMaintenanceIncluded}
-                                value={isMaintenanceIncluded}
-                            />
-                        </View>
-
-                        {!isMaintenanceIncluded && (
-                            <View style={[styles.unifiedInputWrapper, isMaintenanceFocused && styles.inputWrapperFocused, { marginTop: 12 }]}>
-                                <View style={styles.currencyPrefixContainer}>
-                                    <Text style={styles.currencyPrefix}>₹</Text>
-                                </View>
-                                <View style={styles.verticalDivider} />
-                                <TextInput
-                                    style={styles.priceInput}
-                                    placeholder="Maintenance Amt"
-                                    placeholderTextColor="#94A3B8"
-                                    keyboardType="numeric"
-                                    value={maintenanceAmount}
-                                    onChangeText={setMaintenanceAmount}
-                                    onFocus={() => setIsMaintenanceFocused(true)}
-                                    onBlur={() => setIsMaintenanceFocused(false)}
+                    {/* Maintenance Section - Hide for Plot */}
+                    {propertyType && propertyType !== 'Plot' && (
+                        <View style={styles.maintenanceSection}>
+                            <Text style={styles.sectionHeading}>Maintenance Charges</Text>
+                            <View style={[styles.maintenanceMainRow, isMaintenanceIncluded && styles.maintenanceIncludedActive]}>
+                                <Text style={[styles.maintenanceIncludedText, isMaintenanceIncluded && styles.maintenanceIncludedTextActive]}>Included in Price</Text>
+                                <Switch
+                                    trackColor={{ false: '#E2E8F0', true: '#BBF7D0' }}
+                                    thumbColor={isMaintenanceIncluded ? '#10B981' : '#F1F5F9'}
+                                    onValueChange={setIsMaintenanceIncluded}
+                                    value={isMaintenanceIncluded}
                                 />
-                                <Text style={styles.pmpRow}>/mo</Text>
                             </View>
-                        )}
+
+                            {!isMaintenanceIncluded && (
+                                <View style={[styles.unifiedInputWrapper, isMaintenanceFocused && styles.inputWrapperFocused, { marginTop: 12 }]}>
+                                    <View style={styles.currencyPrefixContainer}>
+                                        <Text style={styles.currencyPrefix}>₹</Text>
+                                    </View>
+                                    <View style={styles.verticalDivider} />
+                                    <TextInput
+                                        style={styles.priceInput}
+                                        placeholder="Maintenance Amt"
+                                        placeholderTextColor="#94A3B8"
+                                        keyboardType="numeric"
+                                        value={maintenanceAmount}
+                                        onChangeText={setMaintenanceAmount}
+                                        onFocus={() => setIsMaintenanceFocused(true)}
+                                        onBlur={() => setIsMaintenanceFocused(false)}
+                                    />
+                                    <Text style={styles.pmpRow}>/mo</Text>
+                                </View>
+                            )}
+                        </View>
+                    )}
+
+                    {/* Ownership Section - Moved Bottom */}
+                    <View style={[styles.sectionHeader, { marginTop: 24 }]}>
+                        <Text style={styles.sectionTitle}>Ownership</Text>
+                        <Text style={styles.sectionRequired}>*</Text>
                     </View>
+
+                    <View style={styles.ownershipContainer}>
+                        <TouchableOpacity
+                            style={[styles.ownershipOption, ownershipType === 'owner' && styles.ownershipOptionActive]}
+                            onPress={() => setOwnershipType('owner')}
+                        >
+                            <User size={20} color={ownershipType === 'owner' ? '#0EA5E9' : '#64748B'} />
+                            <Text style={[styles.ownershipText, ownershipType === 'owner' && styles.ownershipTextActive]}>I am Owner</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.ownershipOption, ownershipType === 'agent' && styles.ownershipOptionActive]}
+                            onPress={() => setOwnershipType('agent')}
+                        >
+                            <Building2 size={20} color={ownershipType === 'agent' ? '#0EA5E9' : '#64748B'} />
+                            <Text style={[styles.ownershipText, ownershipType === 'agent' && styles.ownershipTextActive]}>I am Agent</Text>
+                        </TouchableOpacity>
+                    </View>
+
+                    {ownershipType === 'agent' && (
+                        <View style={styles.reraInputContainer}>
+                            <View style={styles.reraHeader}>
+                                <Text style={styles.label}>RERA Registration ID</Text>
+                                <View style={styles.badgeRequired}>
+                                    <Text style={styles.badgeText}>REQUIRED</Text>
+                                </View>
+                            </View>
+                            <TextInput
+                                style={styles.input}
+                                placeholder="e.g. A51900001234"
+                                placeholderTextColor="#94A3B8"
+                                value={reraId}
+                                onChangeText={setReraId}
+                            />
+                            <View style={styles.reraInfoBox}>
+                                <Info size={14} color="#64748B" />
+                                <Text style={styles.reraInfoText}>
+                                    Mandatory under RERA Act, 2016 for all agents.
+                                </Text>
+                            </View>
+                        </View>
+                    )}
 
                     {/* Performance Booster: Urgent Listing */}
                     <TouchableOpacity
@@ -1537,14 +1769,14 @@ export default function PropertyFormView({ plotNumber, initialData, onBack, onSu
                 </ScrollView>
                 {/* Sticky Submission Footer */}
                 {!isKeyboardVisible && (
-                    <View style={styles.formFooter}>
+                    <View style={[styles.formFooter, { paddingBottom: Math.max(insets.bottom, 20) + 20 }]}>
                         <TouchableOpacity
                             style={styles.submitButtonContainer}
                             onPress={handleSubmit}
                             activeOpacity={0.8}
                         >
                             <LinearGradient
-                                colors={['#8B5CF6', '#F43F5E']}
+                                colors={['#0EA5E9', '#2563EB']}
                                 start={{ x: 0, y: 0 }}
                                 end={{ x: 1, y: 0 }}
                                 style={styles.submitButton}
@@ -2316,7 +2548,7 @@ const styles = StyleSheet.create({
     submitButtonContainer: {
         borderRadius: 20,
         overflow: 'hidden',
-        shadowColor: '#F43F5E',
+        shadowColor: '#0EA5E9',
         shadowOffset: { width: 0, height: 6 },
         shadowOpacity: 0.3,
         shadowRadius: 10,
@@ -2579,6 +2811,43 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: '#F1F5F9',
     },
+    divider: {
+        height: 1,
+        backgroundColor: '#F1F5F9',
+        width: '100%',
+    },
+    sectionHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 16,
+    },
+    sectionTitle: {
+        fontSize: 16,
+        fontFamily: 'Poppins_600SemiBold',
+        color: '#1E293B',
+        marginRight: 4,
+    },
+    sectionRequired: {
+        fontSize: 16,
+        fontFamily: 'Poppins_600SemiBold',
+        color: '#EF4444',
+    },
+    label: {
+        fontSize: 14,
+        fontFamily: 'Poppins_500Medium',
+        color: '#475569',
+    },
+    input: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 12,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        fontSize: 14,
+        fontFamily: 'Poppins_400Regular',
+        color: '#1E293B',
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+    },
     modernAmenityText: {
         fontSize: 14,
         fontFamily: 'Poppins_500Medium',
@@ -2607,6 +2876,7 @@ const styles = StyleSheet.create({
         height: 60,
         borderRadius: 18,
         backgroundColor: '#F1F5F9',
+        flexDirection: 'row',
         justifyContent: 'center',
         alignItems: 'center',
     },
@@ -2626,13 +2896,20 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         alignItems: 'center',
     },
-    reviewConfirmButtonText: {
+
+    saveButtonText: {
+        color: '#FFFFFF',
         fontSize: 16,
         fontFamily: 'Poppins_700Bold',
-        color: '#FFFFFF',
     },
     // New Advanced Details Styles
     descriptionSection: {
+        marginTop: 32,
+    },
+    ageSection: {
+        marginTop: 32,
+    },
+    storiesSection: {
         marginTop: 32,
     },
     textAreaWrapper: {

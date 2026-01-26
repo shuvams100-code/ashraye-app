@@ -16,7 +16,7 @@ import * as Location from 'expo-location';
 import { LinearGradient } from 'expo-linear-gradient';
 
 interface ProfileViewProps {
-    onContinue: (data: { fullName: string; phone: string; city: string }) => void;
+    onContinue: (data: { fullName: string; phone: string; city: string; jobTitle?: string; company?: string }) => void;
     onBack: () => void;
     initialData?: { fullName: string; phone: string; city: string };
 }
@@ -25,6 +25,8 @@ export default function ProfileView({ onContinue, onBack, initialData }: Profile
     const [fullName, setFullName] = useState(initialData?.fullName || '');
     const [phoneNumber, setPhoneNumber] = useState(initialData?.phone || '');
     const [city, setCity] = useState(initialData?.city || '');
+    const [jobTitle, setJobTitle] = useState('');
+    const [company, setCompany] = useState('');
     const [locationLoading, setLocationLoading] = useState(false);
 
     // Autocomplete State
@@ -180,7 +182,6 @@ export default function ProfileView({ onContinue, onBack, initialData }: Profile
                                     </LinearGradient>
                                 </TouchableOpacity>
                             </View>
-
                             {/* Suggestions List Dropdown */}
                             {showSuggestions && suggestions.length > 0 && (
                                 <View style={styles.suggestionsContainer}>
@@ -200,6 +201,30 @@ export default function ProfileView({ onContinue, onBack, initialData }: Profile
                             )}
                         </View>
 
+                        <View style={styles.fieldLabelContainer}>
+                            <Text style={styles.fieldLabel}>Profession / Occupation</Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', gap: 10 }}>
+                            <View style={[styles.fieldContainer, { flex: 1.2 }]}>
+                                <TextInput
+                                    style={styles.fieldInput}
+                                    placeholder="Ex. Business, Investor"
+                                    placeholderTextColor="#A0AEC0"
+                                    value={jobTitle}
+                                    onChangeText={setJobTitle}
+                                />
+                            </View>
+                            <View style={[styles.fieldContainer, { flex: 0.8 }]}>
+                                <TextInput
+                                    style={styles.fieldInput}
+                                    placeholder="Company (Opt)"
+                                    placeholderTextColor="#A0AEC0"
+                                    value={company}
+                                    onChangeText={setCompany}
+                                />
+                            </View>
+                        </View>
+
                         <TouchableOpacity
                             style={[styles.buttonWrapper, { marginTop: 40, zIndex: 1 }]}
                             onPress={() => {
@@ -207,7 +232,7 @@ export default function ProfileView({ onContinue, onBack, initialData }: Profile
                                     Alert.alert('Missing Info', 'Please fill in all fields to continue.');
                                     return;
                                 }
-                                onContinue({ fullName, phone: phoneNumber, city });
+                                onContinue({ fullName, phone: phoneNumber, city, jobTitle, company });
                             }}
                         >
                             <LinearGradient

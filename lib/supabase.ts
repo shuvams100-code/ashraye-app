@@ -18,6 +18,8 @@ export async function updateUserProfile(data: {
     phone_number?: string;
     city?: string;
     role?: 'buyer' | 'seller';
+    job_title?: string;
+    company?: string;
     preferences?: any;
 }) {
     const { data: userData, error: userError } = await supabase.auth.getUser();

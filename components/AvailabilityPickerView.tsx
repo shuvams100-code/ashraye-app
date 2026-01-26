@@ -190,7 +190,7 @@ export default function AvailabilityPickerView({ onBack, onSave, initialValue }:
                             onPress={() => onSave(selectedValue)}
                         >
                             <LinearGradient
-                                colors={['#8B5CF6', '#F43F5E']}
+                                colors={['#0EA5E9', '#2563EB']}
                                 start={{ x: 0, y: 0 }}
                                 end={{ x: 1, y: 0 }}
                                 style={styles.saveButton}

@@ -253,7 +253,7 @@ export default function App() {
         return (
           <ProfileView
             initialData={tempProfile}
-            onContinue={async (data: ProfileData) => {
+            onContinue={async (data) => {
               // Save profile data IMMEDIATELY before moving to Role
               setLoading(true);
               setLoadingStatus('Saving Profile...');
@@ -261,9 +261,11 @@ export default function App() {
                 await updateUserProfile({
                   full_name: data.fullName,
                   phone_number: data.phone,
-                  city: data.city
+                  city: data.city,
+                  job_title: data.jobTitle,
+                  company: data.company
                 });
-                setTempProfile(data);
+                setTempProfile(data); // Note: Simple temp profile might miss these, but they are saved to DB
                 setCurrentScreen('role');
               } catch (error: any) {
                 Alert.alert('Error', error.message);

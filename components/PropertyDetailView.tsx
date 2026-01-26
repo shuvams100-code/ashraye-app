@@ -174,13 +174,13 @@ export default function PropertyDetailView({
             </ScrollView>
 
             {/* Sticky Action Bar */}
-            <View style={[styles.actionBar, { paddingBottom: Math.max(insets.bottom, 20) + 15 }]}>
+            <View style={[styles.actionBar, { paddingBottom: Math.max(insets.bottom, 20) + 20 }]}>
                 <TouchableOpacity style={styles.messageButton}>
                     <MessageCircle size={24} color="#0EA5E9" />
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.unlockButtonWrapper} activeOpacity={0.8}>
                     <LinearGradient
-                        colors={['#0EA5E9', '#8B5CF6']}
+                        colors={['#0EA5E9', '#2563EB']}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 0 }}
                         style={styles.unlockButton}

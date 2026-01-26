@@ -27,11 +27,15 @@ import {
     Eye,
     Heart,
     Bell,
-    TrendingUp
+    TrendingUp,
+    DollarSign
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../lib/supabase';
+import InterestedBuyersTab from './InterestedBuyersTab';
+import SmartPricingTab from './SmartPricingTab';
+import NotificationsView from './NotificationsView';
 
 const { width } = Dimensions.get('window');
 
@@ -70,6 +74,24 @@ export default function SellerDashboard({
     const [properties, setProperties] = React.useState<Property[]>([]);
     const [analytics, setAnalytics] = React.useState({ total_views: 0, total_leads: 0, weekly_growth: 0 });
     const [loading, setLoading] = React.useState(true);
+    const [activeTab, setActiveTab] = React.useState<'listings' | 'likes' | 'create' | 'pricing' | 'chat'>('listings');
+    // Global Unlock State for Interested Buyers Tab
+    const [isPremiumUnlocked, setIsPremiumUnlocked] = React.useState(false);
+
+    // Notifications State
+    const [showNotifications, setShowNotifications] = React.useState(false);
+    const [unreadCount, setUnreadCount] = React.useState(0);
+
+    const handleTabPress = (tab: string) => {
+        if ((tab === 'likes' || tab === 'pricing') && properties.length === 0) {
+            Alert.alert(
+                "No Active Listings",
+                "You need to list at least one property to access likes and smart pricing tools."
+            );
+            return;
+        }
+        setActiveTab(tab as any);
+    };
 
     const fetchProperties = React.useCallback(async () => {
         try {
@@ -84,7 +106,9 @@ export default function SellerDashboard({
                 .order('created_at', { ascending: false });
 
             if (error) throw error;
-            setProperties(data || []);
+
+            const loadedProperties = data || [];
+            setProperties(loadedProperties);
 
             // Fetch Real Authenticated Analytics
             const { data: analyticsData, error: analyticsError } = await supabase
@@ -94,12 +118,84 @@ export default function SellerDashboard({
             if (analyticsData) {
                 setAnalytics(analyticsData);
             }
+
+            // Trigger Nudges on Load using loaded PROPERTIES
+            generateNudges(loadedProperties);
+
         } catch (err) {
             console.error('Error fetching properties:', err);
         } finally {
             setLoading(false);
         }
     }, []);
+
+    const fetchUnreadCount = async () => {
+        try {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) return;
+
+            const { count, error } = await supabase
+                .from('notifications')
+                .select('*', { count: 'exact', head: true })
+                .eq('user_id', user.id)
+                .eq('is_read', false);
+
+            if (!error) setUnreadCount(count || 0);
+        } catch (e) {
+            console.log('Error fetching badge:', e);
+        }
+    };
+
+    const generateNudges = async (loadedProperties: Property[]) => {
+        try {
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) return;
+
+            // 1. FOMO - Missing Images
+            const poorListings = loadedProperties.filter(p => !p.images || p.images.length < 3);
+            for (const p of poorListings) {
+                const { count } = await supabase.from('notifications')
+                    .select('*', { count: 'exact', head: true })
+                    .eq('type', 'fomo_images')
+                    .contains('data', { property_id: p.id });
+
+                if (count === 0) {
+                    await supabase.from('notifications').insert({
+                        user_id: user.id,
+                        type: 'fomo_images',
+                        title: 'Missing Buyers? 📸',
+                        message: `Your property "${p.property_name}" has few photos. Add 5+ photos to get 3x more leads!`,
+                        data: { property_id: p.id }
+                    });
+                }
+            }
+
+            // 2. Smart Advisor - Weekend Nudge
+            const day = new Date().getDay();
+            if (day === 5 || day === 6) {
+                const { count } = await supabase.from('notifications')
+                    .select('*', { count: 'exact', head: true })
+                    .eq('type', 'advisor')
+                    .gte('created_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+
+                if (count === 0) {
+                    await supabase.from('notifications').insert({
+                        user_id: user.id,
+                        type: 'advisor',
+                        title: 'Weekends are Key! 🏡',
+                        message: 'Most viewing requests happen on weekends. Keep your phone handy!',
+                        data: {}
+                    });
+                }
+            }
+
+            // Re-fetch badge
+            fetchUnreadCount();
+
+        } catch (err) {
+            console.log('Nudge Error:', err);
+        }
+    };
 
     const formatCurrency = (value: number) => {
         if (value >= 10000000) return `₹ ${(value / 10000000).toFixed(1).replace('.0', '')} Cr`;
@@ -140,24 +236,18 @@ export default function SellerDashboard({
 
     React.useEffect(() => {
         fetchProperties();
+        fetchUnreadCount();
     }, [fetchProperties]);
 
     const renderEmptyState = () => (
         <View style={styles.content}>
             <View style={styles.iconContainer}>
-                <LinearGradient
-                    colors={['#0EA5E9', '#8B5CF6']}
-                    style={styles.gradientCircle}
-                >
+                <LinearGradient colors={['#0EA5E9', '#2563EB']} style={styles.gradientCircle}>
                     <Sparkles size={40} color="#FFFFFF" />
                 </LinearGradient>
             </View>
-
             <Text style={styles.title}>Your property empire starts here</Text>
-            <Text style={styles.subtitle}>
-                List your first property and reach thousands of verified buyers instantly.
-            </Text>
-
+            <Text style={styles.subtitle}>List your first property and reach thousands of verified buyers instantly.</Text>
             <View style={styles.statsPlaceholder}>
                 <View style={styles.statItem}>
                     <BarChart3 size={20} color="#64748B" />
@@ -169,8 +259,9 @@ export default function SellerDashboard({
 
     const renderListings = () => (
         <ScrollView style={styles.listingsScroll} showsVerticalScrollIndicator={false}>
+            {/* HERO CARD - THE "CHART THINGY" */}
             <LinearGradient
-                colors={['#0EA5E9', '#6366F1']} // Brand Blue -> Indigo
+                colors={['#0EA5E9', '#6366F1']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={styles.heroCard}
@@ -185,25 +276,22 @@ export default function SellerDashboard({
                             </Text>
                         </View>
                     </View>
-                    <View style={styles.heroIconContainer}>
-                        <BarChart3 size={20} color="#FFFFFF" />
-                    </View>
                 </View>
 
                 <View style={styles.heroStatsRow}>
-                    <View>
+                    <View style={styles.heroStatItem}>
                         <Text style={styles.heroStatValue}>
                             {analytics.total_views >= 1000 ? `${(analytics.total_views / 1000).toFixed(1)}k` : analytics.total_views}
                         </Text>
                         <Text style={styles.heroStatLabel}>Total Views</Text>
                     </View>
                     <View style={styles.heroDivider} />
-                    <View>
+                    <View style={styles.heroStatItem}>
                         <Text style={styles.heroStatValue}>{analytics.total_leads}</Text>
                         <Text style={styles.heroStatLabel}>Leads</Text>
                     </View>
                     <View style={styles.heroDivider} />
-                    <View>
+                    <View style={styles.heroStatItem}>
                         <Text style={styles.heroStatValue}>{properties.length}</Text>
                         <Text style={styles.heroStatLabel}>Listings</Text>
                     </View>
@@ -227,7 +315,7 @@ export default function SellerDashboard({
                     <Image source={{ uri: property.images[0] }} style={styles.propertyImage} />
 
                     <View style={styles.propertyInfo}>
-                        {/* Top Row: Name + Price */}
+                        {/* Name and Price */}
                         <View style={styles.cardHeaderRow}>
                             <Text style={styles.propertyName} numberOfLines={1}>{property.property_name}</Text>
                             <Text style={styles.propertyPrice}>
@@ -235,7 +323,7 @@ export default function SellerDashboard({
                             </Text>
                         </View>
 
-                        {/* Middle Row: Mini Stats */}
+                        {/* Views / Likes Stats Row - Added back as per screenshot request */}
                         <View style={styles.miniStatsRow}>
                             <View style={styles.miniStatItem}>
                                 <Eye size={14} color="#64748B" />
@@ -247,7 +335,7 @@ export default function SellerDashboard({
                             </View>
                         </View>
 
-                        {/* Bottom Row: Plot Badge + Delete */}
+                        {/* Footer: Plot and Delete */}
                         <View style={styles.propertyFooter}>
                             <View style={styles.plotBadge}>
                                 <Text style={styles.plotText}>Plot {property.plot_number}</Text>
@@ -268,52 +356,109 @@ export default function SellerDashboard({
         </ScrollView>
     );
 
+    const renderContent = () => {
+        if (loading) {
+            return (
+                <View style={styles.content}>
+                    <ActivityIndicator size="large" color="#0EA5E9" />
+                </View>
+            );
+        }
+
+        switch (activeTab) {
+            case 'listings':
+                return properties.length === 0 ? renderEmptyState() : renderListings();
+            case 'likes':
+                return (
+                    <InterestedBuyersTab
+                        isUnlocked={isPremiumUnlocked}
+                        onUnlock={() => setIsPremiumUnlocked(true)}
+                    />
+                );
+            case 'pricing':
+                return <SmartPricingTab />;
+            case 'chat':
+                return (
+                    <View style={styles.content}>
+                        <View style={styles.iconContainer}>
+                            <MessageCircle size={40} color="#64748B" />
+                        </View>
+                        <Text style={styles.title}>Messages</Text>
+                        <Text style={styles.subtitle}>Chat with interested buyers directly here.</Text>
+                    </View>
+                );
+            default:
+                return properties.length === 0 ? renderEmptyState() : renderListings();
+        }
+    };
+
     return (
         <SafeAreaView style={styles.container}>
             <StatusBar barStyle="dark-content" />
 
-            {/* Header */}
-            <View style={styles.header}>
-                <View>
-                    <Text style={styles.headerTitle}>Dashboard</Text>
+            {/* Header - Matches Screenshot (Title Left, Bell/User Right) */}
+            {activeTab === 'listings' && (
+                <View style={[styles.header, { paddingTop: Math.max(insets.top, 20) }]}>
+                    <View>
+                        <Text style={styles.headerTitle}>Dashboard</Text>
+                    </View>
+                    <View style={styles.headerIcons}>
+                        <TouchableOpacity
+                            style={styles.headerButton}
+                            onPress={() => {
+                                setShowNotifications(true);
+                                setUnreadCount(0);
+                            }}
+                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                        >
+                            <Bell size={26} color="#1E293B" />
+                            {unreadCount > 0 && <View style={styles.notificationDot} />}
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.headerButton} onPress={onOpenProfile} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                            <User size={26} color="#1E293B" />
+                        </TouchableOpacity>
+                    </View>
                 </View>
-                <View style={styles.headerIcons}>
-                    <TouchableOpacity style={styles.headerButton} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                        <Bell size={26} color="#1E293B" />
-                        <View style={styles.notificationDot} />
-                    </TouchableOpacity>
-                    <TouchableOpacity style={styles.headerButton} onPress={onOpenProfile} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                        <User size={26} color="#1E293B" />
-                    </TouchableOpacity>
-                </View>
-            </View>
-
-            {loading ? (
-                <View style={styles.content}>
-                    <ActivityIndicator size="large" color="#0EA5E9" />
-                </View>
-            ) : properties.length === 0 ? (
-                renderEmptyState()
-            ) : (
-                renderListings()
             )}
 
+            <View style={{ flex: 1 }}>{renderContent()}</View>
+
             {/* Bottom Nav */}
-            <View style={[styles.bottomNav, { paddingBottom: Math.max(insets.bottom, 20) + 10 }]}>
-                <TouchableOpacity style={styles.navItem}>
-                    <Home size={24} color="#0EA5E9" />
-                    <Text style={styles.navTextActive}>Listings</Text>
+            <View style={[styles.bottomNav, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+                <TouchableOpacity style={styles.navItem} onPress={() => handleTabPress('listings')}>
+                    <Home size={28} color={activeTab === 'listings' ? "#0EA5E9" : "#64748B"} />
+                    <Text style={activeTab === 'listings' ? styles.navTextActive : styles.navText}>Listings</Text>
                 </TouchableOpacity>
+
+                <TouchableOpacity style={styles.navItem} onPress={() => handleTabPress('likes')}>
+                    <Heart size={28} color={activeTab === 'likes' ? "#0EA5E9" : "#64748B"} fill={activeTab === 'likes' ? "#0EA5E9" : "transparent"} />
+                    <Text style={activeTab === 'likes' ? styles.navTextActive : styles.navText}>Likes</Text>
+                </TouchableOpacity>
+
                 <TouchableOpacity style={styles.addNavButton} onPress={onAddProperty}>
                     <View style={styles.addNavButtonInner}>
-                        <Plus size={28} color="#FFFFFF" strokeWidth={3} />
+                        <Plus size={30} color="#FFFFFF" strokeWidth={3} />
                     </View>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.navItem} onPress={() => Alert.alert('Chat', 'Chat coming soon!')}>
-                    <MessageCircle size={24} color="#64748B" />
-                    <Text style={styles.navText}>Chat</Text>
+
+                <TouchableOpacity style={styles.navItem} onPress={() => handleTabPress('pricing')}>
+                    <DollarSign size={28} color={activeTab === 'pricing' ? "#0EA5E9" : "#64748B"} />
+                    <Text style={activeTab === 'pricing' ? styles.navTextActive : styles.navText}>Pricing</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.navItem} onPress={() => handleTabPress('chat')}>
+                    <MessageCircle size={28} color={activeTab === 'chat' ? "#0EA5E9" : "#64748B"} />
+                    <Text style={activeTab === 'chat' ? styles.navTextActive : styles.navText}>Chat</Text>
                 </TouchableOpacity>
             </View>
+
+            <NotificationsView
+                visible={showNotifications}
+                onClose={() => {
+                    setShowNotifications(false);
+                    fetchUnreadCount();
+                }}
+            />
         </SafeAreaView>
     );
 }
@@ -323,59 +468,275 @@ const styles = StyleSheet.create({
         flex: 1,
         backgroundColor: '#F8FAFC',
     },
-    content: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 40,
-    },
-
-    // Header Styles
     header: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
         paddingHorizontal: 24,
-        paddingTop: Platform.OS === 'ios' ? 50 : 60,
-        marginBottom: 24, // Reduced margin
+        paddingBottom: 20,
+        backgroundColor: '#F8FAFC',
+        zIndex: 10,
     },
     headerTitle: {
-        fontSize: 26, // Slightly reduced from 28 to balance better
-        fontFamily: 'Poppins_700Bold',
+        fontSize: 28,
+        fontWeight: '900',
         color: '#1E293B',
+        fontFamily: 'Poppins_700Bold',
         letterSpacing: -0.5,
-        includeFontPadding: false, // Android alignment fix
-        textAlignVertical: 'center', // Android alignment fix
     },
     headerIcons: {
         flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
+        gap: 16,
     },
     headerButton: {
-        width: 40,
-        height: 40,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: 'transparent', // Minimal style
+        padding: 5,
     },
     notificationDot: {
         position: 'absolute',
-        top: 6,
-        right: 6,
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-        backgroundColor: '#F43F5E',
+        top: 0,
+        right: 0,
+        width: 10,
+        height: 10,
+        borderRadius: 5,
+        backgroundColor: '#E11D48',
         borderWidth: 1.5,
-        borderColor: '#F8FAFC',
+        borderColor: '#FFFFFF',
     },
-
-    // Hero Card Styles
+    content: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        paddingHorizontal: 30,
+    },
+    listingsScroll: {
+        flex: 1,
+        paddingHorizontal: 24,
+    },
+    iconContainer: {
+        marginBottom: 30,
+    },
+    gradientCircle: {
+        width: 100,
+        height: 100,
+        borderRadius: 50,
+        alignItems: 'center',
+        justifyContent: 'center',
+        elevation: 10,
+        shadowColor: '#0EA5E9',
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.3,
+        shadowRadius: 20,
+    },
+    title: {
+        fontSize: 24,
+        fontWeight: '800',
+        color: '#1E293B',
+        textAlign: 'center',
+        marginBottom: 12,
+        fontFamily: 'Poppins_700Bold',
+    },
+    subtitle: {
+        fontSize: 16,
+        color: '#64748B',
+        textAlign: 'center',
+        lineHeight: 24,
+        marginBottom: 40,
+        fontFamily: 'Poppins_400Regular',
+    },
+    statsPlaceholder: {
+        width: '100%',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 20,
+        padding: 20,
+        borderWidth: 1,
+        borderColor: '#F1F5F9',
+        borderStyle: 'dashed',
+    },
+    statItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 15,
+    },
+    statLabel: {
+        flex: 1,
+        fontSize: 14,
+        color: '#94A3B8',
+        fontFamily: 'Poppins_500Medium',
+        lineHeight: 20,
+    },
+    bottomNav: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        backgroundColor: '#FFFFFF',
+        paddingHorizontal: 20,
+        paddingTop: 10,
+        borderTopLeftRadius: 30,
+        borderTopRightRadius: 30,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: -5 },
+        shadowOpacity: 0.05,
+        shadowRadius: 20,
+        elevation: 10,
+    },
+    navItem: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 8,
+        width: 65,
+    },
+    navText: {
+        fontSize: 12,
+        color: '#94A3B8',
+        fontFamily: 'Poppins_500Medium',
+        marginTop: 6,
+        textAlign: 'center',
+    },
+    navTextActive: {
+        fontSize: 12,
+        color: '#0EA5E9',
+        fontFamily: 'Poppins_700Bold',
+        marginTop: 6,
+        textAlign: 'center',
+    },
+    addNavButton: {
+        top: -34,
+        shadowColor: '#0EA5E9',
+        shadowOffset: { width: 0, height: 15 },
+        shadowOpacity: 0.6,
+        shadowRadius: 25,
+        elevation: 15,
+        backgroundColor: 'transparent',
+    },
+    addNavButtonInner: {
+        width: 70,
+        height: 70,
+        borderRadius: 35,
+        backgroundColor: 'rgba(14, 165, 233, 0.9)',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 3,
+        borderColor: 'rgba(255, 255, 255, 0.5)',
+        // Glassmorphic effect
+        shadowColor: '#38BDF8',
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.5,
+        shadowRadius: 15,
+    },
+    // HERO AND LISTING STYLES
+    listingsHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 20,
+        marginTop: 10,
+    },
+    listingsTitle: {
+        fontSize: 20,
+        fontWeight: '700',
+        color: '#1E293B',
+        fontFamily: 'Poppins_700Bold',
+    },
+    refreshButton: {
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        backgroundColor: '#F0F9FF',
+        borderRadius: 8,
+    },
+    refreshText: {
+        fontSize: 12,
+        color: '#0EA5E9',
+        fontWeight: '600',
+        fontFamily: 'Poppins_600SemiBold',
+    },
+    propertyCard: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 20,
+        marginBottom: 16,
+        padding: 12,
+        flexDirection: 'row',
+        gap: 16,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.05,
+        shadowRadius: 12,
+        elevation: 3,
+        borderWidth: 1,
+        borderColor: '#F1F5F9',
+    },
+    propertyImage: {
+        width: 90,
+        height: 90,
+        borderRadius: 16,
+        backgroundColor: '#F1F5F9',
+    },
+    propertyInfo: {
+        flex: 1,
+        justifyContent: 'space-between',
+        paddingVertical: 4,
+    },
+    cardHeaderRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+    },
+    propertyName: {
+        flex: 1,
+        fontSize: 16,
+        fontWeight: '700',
+        color: '#1E293B',
+        fontFamily: 'Poppins_700Bold',
+        marginRight: 8,
+    },
+    propertyPrice: {
+        fontSize: 16,
+        fontWeight: '700',
+        color: '#0EA5E9',
+        fontFamily: 'Poppins_700Bold',
+    },
+    miniStatsRow: {
+        flexDirection: 'row',
+        gap: 15,
+        marginVertical: 4,
+    },
+    miniStatItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
+    miniStatText: {
+        fontSize: 12,
+        color: '#64748B',
+        fontFamily: 'Poppins_400Regular',
+    },
+    propertyFooter: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginTop: 6,
+    },
+    plotBadge: {
+        backgroundColor: '#F8FAFC',
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+    },
+    plotText: {
+        fontSize: 10,
+        color: '#64748B',
+        fontFamily: 'Poppins_500Medium',
+    },
+    deleteIconButton: {
+        padding: 4,
+    },
+    // HERO CARD STYLES
     heroCard: {
+        width: '100%',
         borderRadius: 24,
         padding: 24,
-        marginBottom: 32,
+        marginBottom: 30,
         shadowColor: '#0EA5E9',
         shadowOffset: { width: 0, height: 10 },
         shadowOpacity: 0.3,
@@ -385,262 +746,56 @@ const styles = StyleSheet.create({
     heroHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        alignItems: 'flex-start',
-        marginBottom: 24,
+        alignItems: 'center',
+        marginBottom: 25,
     },
     heroLabel: {
         fontSize: 14,
+        color: 'rgba(255,255,255,0.8)',
+        fontWeight: '500',
+        marginBottom: 8,
         fontFamily: 'Poppins_500Medium',
-        color: 'rgba(255, 255, 255, 0.9)',
     },
     heroTrendContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 4,
-        marginTop: 4,
-        backgroundColor: 'rgba(255, 255, 255, 0.15)',
-        paddingHorizontal: 8,
+        gap: 6,
+        backgroundColor: 'rgba(255,255,255,0.2)',
+        paddingHorizontal: 10,
         paddingVertical: 4,
-        borderRadius: 12,
+        borderRadius: 20,
+        alignSelf: 'flex-start',
     },
     heroTrendText: {
         fontSize: 12,
-        fontFamily: 'Poppins_600SemiBold',
         color: '#FFFFFF',
-    },
-    heroIconContainer: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        backgroundColor: 'rgba(255, 255, 255, 0.2)',
-        justifyContent: 'center',
-        alignItems: 'center',
+        fontWeight: '700',
+        fontFamily: 'Poppins_700Bold',
     },
     heroStatsRow: {
         flexDirection: 'row',
-        alignItems: 'center',
         justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+    heroStatItem: {
+        alignItems: 'center',
+        flex: 1,
     },
     heroStatValue: {
-        fontSize: 24,
-        fontFamily: 'Poppins_700Bold',
+        fontSize: 28,
+        fontWeight: '800',
         color: '#FFFFFF',
-        marginBottom: 2,
+        fontFamily: 'Poppins_700Bold',
+        marginBottom: 4,
     },
     heroStatLabel: {
         fontSize: 12,
-        fontFamily: 'Poppins_500Medium',
-        color: 'rgba(255, 255, 255, 0.7)',
+        color: 'rgba(255,255,255,0.7)',
+        fontFamily: 'Poppins_400Regular',
     },
     heroDivider: {
         width: 1,
-        height: 32,
-        backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    },
-    iconContainer: {
-        marginBottom: 32,
-    },
-    gradientCircle: {
-        width: 100,
-        height: 100,
-        borderRadius: 50,
-        justifyContent: 'center',
-        alignItems: 'center',
-        shadowColor: '#0EA5E9',
-        shadowOffset: { width: 0, height: 10 },
-        shadowOpacity: 0.2,
-        shadowRadius: 20,
-        elevation: 5,
-    },
-    title: {
-        fontSize: 24,
-        fontFamily: 'Poppins_700Bold',
-        color: '#1E293B',
-        textAlign: 'center',
-        lineHeight: 32,
-    },
-    subtitle: {
-        fontSize: 15,
-        fontFamily: 'Poppins_400Regular',
-        color: '#64748B',
-        textAlign: 'center',
-        marginTop: 12,
-        lineHeight: 24,
-    },
-    statsPlaceholder: {
-        marginTop: 40,
-        backgroundColor: '#FFFFFF',
-        padding: 20,
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: '#E2E8F0',
-        width: '100%',
-    },
-    statItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-    },
-    statLabel: {
-        flex: 1,
-        fontSize: 13,
-        fontFamily: 'Poppins_400Regular',
-        color: '#64748B',
-    },
-    bottomNav: {
-        flexDirection: 'row',
-        backgroundColor: '#FFFFFF',
-        paddingVertical: 15,
-        paddingHorizontal: 40,
-        borderTopLeftRadius: 32,
-        borderTopRightRadius: 32,
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: -10 },
-        shadowOpacity: 0.08,
-        shadowRadius: 15,
-        elevation: 15,
-    },
-    navItem: {
-        alignItems: 'center',
-        gap: 4,
-        flex: 1,
-    },
-    addNavButton: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginTop: -38, // Shifted up ~1% more
-    },
-    addNavButtonInner: {
-        width: 64, // Increased size ~15% (scaled up from 56)
-        height: 64,
-        borderRadius: 32,
-        backgroundColor: '#0EA5E9',
-        justifyContent: 'center',
-        alignItems: 'center',
-        shadowColor: '#0EA5E9',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.35,
-        shadowRadius: 10,
-        elevation: 8,
-    },
-    navText: {
-        fontSize: 10,
-        fontFamily: 'Poppins_600SemiBold',
-        color: '#64748B',
-    },
-    navTextActive: {
-        fontSize: 10,
-        fontFamily: 'Poppins_600SemiBold',
-        color: '#0EA5E9',
-    },
-    // Listings Styles
-    listingsScroll: {
-        flex: 1,
-        paddingHorizontal: 24,
-    },
-    listingsHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 20,
-    },
-    listingsTitle: {
-        fontSize: 20,
-        fontFamily: 'Poppins_700Bold',
-        color: '#1E293B',
-    },
-    refreshButton: {
-        paddingVertical: 6,
-        paddingHorizontal: 12,
-        backgroundColor: '#F0F9FF',
-        borderRadius: 20,
-    },
-    refreshText: {
-        fontSize: 12,
-        fontFamily: 'Poppins_600SemiBold',
-        color: '#0EA5E9',
-    },
-    propertyCard: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 16,
-        marginBottom: 16,
-        padding: 12,
-        flexDirection: 'row',
-        gap: 14,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.05,
-        shadowRadius: 8,
-        elevation: 2,
-        borderWidth: 1,
-        borderColor: '#F1F5F9', // Subtle border
-    },
-    propertyImage: {
-        width: 85,
-        height: 85,
-        borderRadius: 12,
-        backgroundColor: '#F1F5F9',
-    },
-    propertyInfo: {
-        flex: 1,
-        justifyContent: 'space-between',
-        paddingVertical: 2,
-    },
-    cardHeaderRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'flex-start',
-    },
-    propertyName: {
-        flex: 1,
-        fontSize: 15,
-        fontFamily: 'Poppins_600SemiBold',
-        color: '#1E293B',
-        marginRight: 8,
-    },
-    propertyPrice: {
-        fontSize: 15,
-        fontFamily: 'Poppins_700Bold',
-        color: '#0EA5E9',
-    },
-    miniStatsRow: {
-        flexDirection: 'row',
-        gap: 16,
-        marginVertical: 4,
-    },
-    miniStatItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
-    },
-    miniStatText: {
-        fontSize: 12,
-        fontFamily: 'Poppins_500Medium',
-        color: '#64748B',
-    },
-    propertyFooter: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginTop: 4,
-    },
-    plotBadge: {
-        backgroundColor: '#F8FAFC',
-        paddingHorizontal: 8,
-        paddingVertical: 2,
-        borderRadius: 6,
-        borderWidth: 1,
-        borderColor: '#E2E8F0',
-    },
-    plotText: {
-        fontSize: 11,
-        fontFamily: 'Poppins_500Medium',
-        color: '#64748B',
-    },
-    deleteIconButton: {
-        padding: 4,
-    },
+        height: 30,
+        backgroundColor: 'rgba(255,255,255,0.2)',
+    }
 });
